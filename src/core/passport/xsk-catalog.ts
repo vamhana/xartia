@@ -62,7 +62,7 @@ interface VersionRow {
   imported_at: Date;
 }
 
-interface SkillRow {
+export interface SkillRow {
   catalog_version: string;
   skill_id: string;
   domain_id: string;
@@ -79,7 +79,7 @@ interface SkillRow {
   content_sha256: string;
 }
 
-const SKILL_COLUMNS = `catalog_version, skill_id, domain_id, subdomain_id, name, definition,
+export const SKILL_COLUMNS = `catalog_version, skill_id, domain_id, subdomain_id, name, definition,
   observable_result, assessment_method, safety_boundaries, record_status,
   external_mapping, profile_id, classification_basis, content_sha256`;
 
@@ -96,7 +96,7 @@ function toVersion(r: VersionRow): XskCatalogVersion {
   };
 }
 
-function toSkill(r: SkillRow): XskSkillRecord {
+export function toSkill(r: SkillRow): XskSkillRecord {
   return {
     catalogVersion: r.catalog_version,
     skillId: r.skill_id,

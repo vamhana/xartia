@@ -43,7 +43,7 @@ jobs:
       - name: Typecheck Web
         run: pnpm typecheck:web
       - name: Unit — passport approval gate
-        run: pnpm exec vitest run --root . src/core/passport/types.test.ts src/core/passport/freshness-policy.test.ts src/core/passport/requirement-evaluator.test.ts src/core/passport/catalog-payload-validation.test.ts src/core/passport/applicability.test.ts src/core/passport/calibration-snapshot.test.ts src/core/passport/xsk-catalog-parse.test.ts scripts/xsk-real-file.test.ts scripts/refuse-production.test.ts scripts/production-guards.test.ts scripts/audit-passport-history.test.ts
+        run: pnpm exec vitest run --root . src/core/passport/types.test.ts src/core/passport/freshness-policy.test.ts src/core/passport/requirement-evaluator.test.ts src/core/passport/catalog-payload-validation.test.ts src/core/passport/applicability.test.ts src/core/passport/calibration-snapshot.test.ts src/core/passport/xsk-catalog-parse.test.ts src/core/passport/xsk-crosswalk-rules.test.ts scripts/xsk-real-file.test.ts scripts/refuse-production.test.ts scripts/production-guards.test.ts scripts/audit-passport-history.test.ts
       - name: Build API (tsc)
         run: pnpm build
       - name: Build web (vite)
@@ -269,6 +269,15 @@ jobs:
         env:
           TEST_ARCHITECT_PHONE: ${{ env.ARCHITECT_PHONE }}
           TEST_ARCHITECT_PASS:  ${{ env.ARCHITECT_PASSWORD }}
+
+      # Crosswalk XSK↔атом: настоящий код сервиса внутри откатываемой транзакции
+      # (записи crosswalk неизменяемы) + инварианты БД по всем парам состояний.
+      # Нужны каталог XSK (шаг выше) и обычные участники (создали смоуки паспорта).
+      - name: Smoke — crosswalk XSK (миграция 076)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-xsk-crosswalk.ts 2>&1 | tee /tmp/smoke-xsk-crosswalk.log
+
       - name: Smoke — коллектив
         run: |
           set -o pipefail
