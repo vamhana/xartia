@@ -37,6 +37,13 @@ import { query, queryOne } from '../../lib/db.js';
 import { NotFoundError } from '../errors.js';
 import type { UUID } from '../types.js';
 
+import {
+  loadEvaluatorAtoms,
+  loadParticipantPermitRows,
+  loadParticipantStates,
+  toEvaluatorState,
+  type StateWithDateRow,
+} from './eligibility-data.js';
 import { evaluatePermitGap, type PermitGapRow } from './permit-gap.js';
 import {
   evaluateRequiredAtom,
@@ -58,56 +65,16 @@ import { recordAccess } from './visibility.js';
 // Проверка профиля для одного участника (правила — в requirement-evaluator)
 // ─────────────────────────────────────────────────────────────────────
 
-/** Строка person_atom_states + дата активной оценки (подзапрос assessed_at). */
-interface StateWithDateRow {
-  atom_id: string;
-  dimension: Dimension;
-  level: number | null;
-  status: string;
-  assessed_at: Date | null;
-}
-
-function toEvaluatorState(r: StateWithDateRow): EvaluatorState {
-  return {
-    dimension: r.dimension,
-    level: r.level,
-    status: r.status,
-    assessedAt: r.assessed_at,
-  };
-}
-
 async function applyProfile(
   participantId: UUID,
   profile: TaskProfile,
 ): Promise<{ gaps: MatchGap[]; checkedCount: number }> {
   const atomIds = profile.requiredAtoms.map((a) => a.atom_id);
 
-  const atoms = await query<EvaluatorAtom>(
-    `SELECT atom_id, status, assessment_criteria, dimension_applicability,
-            freshness_policy
-       FROM competency_atoms WHERE atom_id = ANY($1::text[])`,
-    [atomIds],
-  );
+  const atoms = await loadEvaluatorAtoms(atomIds);
   const atomsById = new Map(atoms.map((a) => [a.atom_id, a]));
-
-  const stateRows = await query<StateWithDateRow>(
-    `SELECT s.atom_id, s.dimension, s.level, s.status,
-            (SELECT max(a.created_at) FROM passport_assessments a
-              WHERE a.participant_id = s.participant_id
-                AND a.atom_id = s.atom_id
-                AND a.dimension = s.dimension
-                AND a.status = 'active') AS assessed_at
-       FROM person_atom_states s
-      WHERE s.participant_id = $1 AND s.atom_id = ANY($2::text[])`,
-    [participantId, atomIds],
-  );
+  const statesByAtom = await loadParticipantStates(participantId, atomIds);
   const now = new Date();
-  const statesByAtom = new Map<string, Map<Dimension, EvaluatorState>>();
-  for (const r of stateRows) {
-    let m = statesByAtom.get(r.atom_id);
-    if (!m) { m = new Map(); statesByAtom.set(r.atom_id, m); }
-    m.set(r.dimension, toEvaluatorState(r));
-  }
 
   const gaps: MatchGap[] = [];
   for (const req of profile.requiredAtoms) {
@@ -181,15 +148,7 @@ async function checkPermitsGap(
 ): Promise<MatchGap | null> {
   if (permitIds.length === 0) {return null;}
 
-  const rows = await query<PermitGapRow>(
-    `SELECT pp.permit_id, pp.status, pp.valid_until,
-            p.valid_until AS permit_valid_until
-       FROM participant_permits pp
-       JOIN permits p ON p.permit_id = pp.permit_id
-      WHERE pp.participant_id = $1 AND pp.permit_id = ANY($2::text[])
-      ORDER BY pp.created_at DESC`,
-    [participantId, permitIds],
-  );
+  const rows = await loadParticipantPermitRows(participantId, permitIds);
 
   // Правила — в permit-gap.ts, едины для matchTask, getCandidates и профиля.
   return evaluatePermitGap(permitIds, rows, Date.now());

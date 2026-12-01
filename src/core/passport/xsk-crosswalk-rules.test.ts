@@ -208,7 +208,7 @@ describe('TS rules and migration 076 cannot drift apart', () => {
   });
 });
 
-describe('crosswalk is not consumed by anything yet (a candidate cannot influence matching)', () => {
+describe('crosswalk is consumed by exactly one file (the capability profile loader), and only as provenance', () => {
   function walk(dir: string, out: string[] = []): string[] {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name);
@@ -220,21 +220,55 @@ describe('crosswalk is not consumed by anything yet (a candidate cannot influenc
     }
     return out;
   }
-  const consumers = walk(SRC_ROOT).filter((p) => !/xsk-crosswalk(-rules)?\.ts$/.test(p));
+  /** Единственный потребитель вне crosswalk-модулей: читает связи ТОЛЬКО для записи происхождения. */
+  const ALLOWED_CONSUMERS = ['core/passport/coordinator-capability-profile-loader.ts'];
+  const rel = (p: string): string => p.replace(SRC_ROOT, '');
+
+  const outsideCrosswalk = walk(SRC_ROOT).filter((p) => !/xsk-crosswalk(-rules)?\.ts$/.test(p));
+  const consumers = outsideCrosswalk.filter((p) => !ALLOWED_CONSUMERS.includes(rel(p)));
   /** Прозу в комментариях не считаем: страж ловит обращения в коде (импорты, SQL, имена). */
   const codeOf = (file: string): string =>
     readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   it('finds the real consumers (the scan is not silently empty)', () => {
-    const names = consumers.map((p) => p.replace(SRC_ROOT, ''));
-    for (const expected of ['core/passport/matching.ts', 'core/passport/requirement-evaluator.ts', 'core/passport/assessment.ts', 'core/passport/projection.ts', 'core/passport/teaching.ts']) {
+    const names = consumers.map(rel);
+    for (const expected of [
+      'core/passport/matching.ts', 'core/passport/requirement-evaluator.ts', 'core/passport/assessment.ts',
+      'core/passport/projection.ts', 'core/passport/teaching.ts',
+      // ядро профиля сканируется и обязано оставаться чистым: связи ему передаёт только загрузчик
+      'core/passport/coordinator-capability-profile.ts', 'core/passport/eligibility-data.ts',
+      'core/passport/permit-gap.ts',
+    ]) {
       expect(names, expected).toContain(expected);
     }
   });
 
-  it('has no reference to crosswalk anywhere outside the crosswalk modules', () => {
+  it('has no reference to crosswalk anywhere outside the crosswalk modules and the one allowed loader', () => {
     for (const file of consumers) {
-      expect(/crosswalk/i.test(codeOf(file)), file.replace(SRC_ROOT, '')).toBe(false);
+      expect(/crosswalk/i.test(codeOf(file)), rel(file)).toBe(false);
+    }
+  });
+
+  it('allows exactly one existing file', () => {
+    expect(ALLOWED_CONSUMERS).toHaveLength(1);
+    for (const allowed of ALLOWED_CONSUMERS) {
+      expect(outsideCrosswalk.map(rel), allowed).toContain(allowed);
+    }
+  });
+
+  it('lets the loader import only listEffectiveLinksForAtom, and never the rules module', () => {
+    for (const allowed of ALLOWED_CONSUMERS) {
+      const code = codeOf(join(SRC_ROOT, allowed));
+      const imports = [...code.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']*xsk-crosswalk[^']*)'/g)];
+      expect(imports.map((m) => m[2]), allowed).toEqual(['./xsk-crosswalk.js']);
+      const names = (imports[0]?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      expect(names, allowed).toEqual(['listEffectiveLinksForAtom']);
+    }
+  });
+
+  it('keeps the loader and the shared data readers read-only (no INSERT/UPDATE/DELETE)', () => {
+    for (const file of [...ALLOWED_CONSUMERS, 'core/passport/eligibility-data.ts']) {
+      expect(/\b(INSERT\s+INTO|UPDATE\s+[a-z_]+\s+SET|DELETE\s+FROM)\b/i.test(codeOf(join(SRC_ROOT, file))), file).toBe(false);
     }
   });
 });
