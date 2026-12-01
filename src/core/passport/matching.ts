@@ -37,7 +37,7 @@ import { query, queryOne } from '../../lib/db.js';
 import { NotFoundError } from '../errors.js';
 import type { UUID } from '../types.js';
 
-import { pickEffectiveValidUntil } from './permits.js';
+import { evaluatePermitGap, type PermitGapRow } from './permit-gap.js';
 import {
   evaluateRequiredAtom,
   type EvaluatorAtom,
@@ -181,12 +181,7 @@ async function checkPermitsGap(
 ): Promise<MatchGap | null> {
   if (permitIds.length === 0) {return null;}
 
-  const rows = await query<{
-    permit_id: string;
-    status: string;
-    valid_until: Date | null;
-    permit_valid_until: Date | null;
-  }>(
+  const rows = await query<PermitGapRow>(
     `SELECT pp.permit_id, pp.status, pp.valid_until,
             p.valid_until AS permit_valid_until
        FROM participant_permits pp
@@ -196,53 +191,8 @@ async function checkPermitsGap(
     [participantId, permitIds],
   );
 
-  const now = Date.now();
-
-  const gapOf = (
-    pid: string,
-    permitStatus: 'absent' | 'expired' | 'revoked',
-  ): MatchGap => ({
-    atomId: null,
-    permitId: pid,
-    role: 'executor',
-    missingDimensions: [],
-    critical: true,
-    reason: 'missing_permit',
-    permitStatus,
-  });
-
-  for (const pid of permitIds) {
-    const candidates = rows.filter((r) => r.permit_id === pid);
-
-    // 1. Нет записи → absent.
-    if (candidates.length === 0) {
-      return gapOf(pid, 'absent');
-    }
-
-    // 2. Есть active — приоритет. Проверяем effective valid_until.
-    const active = candidates.find((c) => c.status === 'active');
-    if (active) {
-      const effective = pickEffectiveValidUntil(
-        active.valid_until,
-        active.permit_valid_until,
-      );
-      if (effective !== null && effective.getTime() < now) {
-        return gapOf(pid, 'expired');
-      }
-      // active и не истёк — permit покрыт.
-      continue;
-    }
-
-    // 3. Нет active, но есть expired → expired.
-    if (candidates.some((c) => c.status === 'expired')) {
-      return gapOf(pid, 'expired');
-    }
-
-    // 4. Только revoked → revoked.
-    return gapOf(pid, 'revoked');
-  }
-
-  return null;
+  // Правила — в permit-gap.ts, едины для matchTask, getCandidates и профиля.
+  return evaluatePermitGap(permitIds, rows, Date.now());
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -310,17 +260,11 @@ export async function getCandidates(
     m.set(s.dimension, toEvaluatorState(s));
   }
 
-  // 4. Permits — один запрос на всех.
+  // 4. Permits — один запрос на всех; правила — в permit-gap.ts.
   const permitIds = profile.permitIds;
   const permitGapsByParticipant = new Map<string, MatchGap | null>();
   if (permitIds.length > 0) {
-    const rows = await query<{
-      participant_id: string;
-      permit_id: string;
-      status: string;
-      valid_until: Date | null;
-      permit_valid_until: Date | null;
-    }>(
+    const rows = await query<PermitGapRow & { participant_id: string }>(
       `SELECT pp.participant_id, pp.permit_id, pp.status, pp.valid_until,
               p.valid_until AS permit_valid_until
          FROM participant_permits pp
@@ -330,55 +274,18 @@ export async function getCandidates(
         ORDER BY pp.created_at DESC`,
       [participantIds, permitIds],
     );
-    const byParticipant = new Map<string, typeof rows>();
+    const byParticipant = new Map<string, PermitGapRow[]>();
     for (const r of rows) {
       const list = byParticipant.get(r.participant_id) ?? [];
       list.push(r);
       byParticipant.set(r.participant_id, list);
     }
-    const now = Date.now();
+    const nowMs = Date.now();
     for (const pid of participantIds) {
-      const list = byParticipant.get(pid) ?? [];
-      let gap: MatchGap | null = null;
-      for (const permId of permitIds) {
-        const candidates = list.filter((r) => r.permit_id === permId);
-        if (candidates.length === 0) {
-          gap = {
-            atomId: null, permitId: permId, role: 'executor',
-            missingDimensions: [], critical: true,
-            reason: 'missing_permit', permitStatus: 'absent',
-          };
-          break;
-        }
-        const active = candidates.find((c) => c.status === 'active');
-        if (active) {
-          const eff = pickEffectiveValidUntil(active.valid_until, active.permit_valid_until);
-          if (eff !== null && eff.getTime() < now) {
-            gap = {
-              atomId: null, permitId: permId, role: 'executor',
-              missingDimensions: [], critical: true,
-              reason: 'missing_permit', permitStatus: 'expired',
-            };
-            break;
-          }
-          continue;
-        }
-        if (candidates.some((c) => c.status === 'expired')) {
-          gap = {
-            atomId: null, permitId: permId, role: 'executor',
-            missingDimensions: [], critical: true,
-            reason: 'missing_permit', permitStatus: 'expired',
-          };
-        } else {
-          gap = {
-            atomId: null, permitId: permId, role: 'executor',
-            missingDimensions: [], critical: true,
-            reason: 'missing_permit', permitStatus: 'revoked',
-          };
-        }
-        break;
-      }
-      permitGapsByParticipant.set(pid, gap);
+      permitGapsByParticipant.set(
+        pid,
+        evaluatePermitGap(permitIds, byParticipant.get(pid) ?? [], nowMs),
+      );
     }
   }
 
