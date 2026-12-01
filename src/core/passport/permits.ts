@@ -24,6 +24,7 @@ import {
 } from '../errors.js';
 import type { UUID } from '../types.js';
 
+import { pickEffectiveValidUntil } from './permit-gap.js';
 import type {
   CreatePermitInput,
   IssuePermitInput,
@@ -103,17 +104,9 @@ function toParticipantPermit(
   };
 }
 
-export function pickEffectiveValidUntil(
-  ppValidUntil: Date | null,
-  permitValidUntil: Date | null,
-): Date | null {
-  if (ppValidUntil === null && permitValidUntil === null) {return null;}
-  if (ppValidUntil === null) {return permitValidUntil;}
-  if (permitValidUntil === null) {return ppValidUntil;}
-  return ppValidUntil.getTime() < permitValidUntil.getTime()
-    ? ppValidUntil
-    : permitValidUntil;
-}
+
+// Обратная совместимость: прежнее место определения.
+export { pickEffectiveValidUntil };
 
 // ─────────────────────────────────────────────────────────────────────
 // Справочник: create / list
