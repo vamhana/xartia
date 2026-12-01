@@ -10876,6 +10876,12 @@
 - **`CatalogProposalRow.payload`** — `Record<string, unknown>`; CHECK `jsonb_typeof='object'`; разный для 3 типов. |
 |ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.05 test-passport-v2.ts (types — косвенно), I.9.09.11/12/13/14/15/16 test-passport-v3..v8.ts (все типы задействованы), I.9.04.65 test-invariants.ts (косвенно — контракты), I.9.04.15 test-passport.ts. |
 
+|C.1.01.02|Test|Passport/Types|TypeScript|src/core/passport/types.test.ts|C.0.01.04, C.1.01.01|v.0.0.01|Draft|C.1.01.01|
+|Описание: Unit-тесты примитивов approval gate в `types.ts`: утверждённость атома и критериев, применимость измерения. |
+
+|C.1.01.03|Test|Passport/Applicability|TypeScript|src/core/passport/applicability.test.ts|C.1.01.01|v.0.0.01|Draft|C.1.01.01, D.2.01.73|
+|Описание: Unit-тесты чтения применимости измерений (`getDimensionApplicabilityState` и помощники в `types.ts`): каноническая форма `state`, отсутствующие данные; старый boolean-формат больше не интерпретируется (fail-safe `undetermined`, этап 4d); потребители следуют каноническому состоянию. |
+
 |C.1.02.01|CORE|Passport|TypeScript|src/core/passport/catalog.ts|C.1.01.01, C.0.01.04, L.0.01.09|v.0.0.1|Draft|-|
 |Описание: **Каталог атомов: read-only.** Список (с фильтрами query/cluster/status/direction и пагинацией limit/offset), карточка атома (каталожная — без персонализации), связи (`competency_relations`, где атом — `from` или `to`). **Пагинация:** `limit` clamp 1..500, `offset >= 0`. **Фильтр по направлению Хартии** — через `atom_direction_map JOIN directions WHERE d.number = $N` (любая роль: `home`/`main`/`related`). Маппинг сырых строк через `toAtomRow` с защитой от `null` по JSONB-полям (`boundary_includes`/`boundary_excludes` → `[]`, `assessment_criteria` → `{status:'draft'}`, `freshness_policy` → `{content_change_rate:'medium', practice_review_policy:'to_calibrate'}`). **Никаких мутаций** — модуль только читает. |
 |Публичный API:
@@ -11257,6 +11263,12 @@
 - **`getStaleAssessments` — не проверяет `participantId === requesterId`** — проверка в контроллере; roadmap — defense-in-depth. |
 |ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.11 test-passport-v3.ts (прямо — stale + уровень не понижается), I.9.09.14 test-passport-v6.ts (stale на 5+ атомах), I.9.09.16 test-passport-v8.ts (техдолги). |
 
+|C.1.06.02|Core|Passport/FreshnessPolicy|TypeScript|src/core/passport/freshness-policy.ts|C.1.01.01|v.0.0.01|Draft|C.1.06.01, C.1.06.03, C.1.15.02|
+|Описание: Чистая (без БД) политика свежести практики (§4.10): `P<n>M` это n календарных месяцев в UTC с обрезкой конца месяца (31 января + 1M = 28/29 февраля), а не n × 30 дней. Политика `to_calibrate`, отсутствующая или нераспознанная не означают «свежо»: возвращается явное состояние `unverified` с машинной причиной. `stale` только метка, числовой уровень 0–9 никогда не меняется. Экспорт: `evaluateFreshness`, `computeStaleUntil`, `addCalendarMonthsUTC`, `parseReviewPeriodMonths`, `isSupportedPracticeReviewPolicy`. Единый источник грамматики политики для движка свежести (`freshness.ts`) и валидации предложений каталога. |
+
+|C.1.06.03|Test|Passport/FreshnessPolicy|TypeScript|src/core/passport/freshness-policy.test.ts|C.1.01.01, C.1.06.02|v.0.0.01|Draft|C.1.06.02|
+|Описание: Unit-тесты `freshness-policy.ts`: календарные месяцы UTC (високосный год, 31 января, P12M), `evaluateFreshness`, совместимость контракта `computeStaleUntil`, грамматика политики как единый источник для движка и валидации. |
+
 |C.1.07.01|CORE|Passport|TypeScript|src/core/passport/directions.ts|C.1.01.01, C.0.01.04, L.0.01.09|v.0.0.1|Draft|-|
 |Описание: **Чтение 17 направлений Хартии и привязок атомов (Фаза 3a, §14).** Сид `atom_direction_map` уже прошёл (шаг 2) — здесь **read-only**. **3 функции:** `getDirections` — все 17 направлений (ORDER BY number); `getDirectionByNumber` — по номеру (LIMIT 1); `getAtomDirections` — направления атома, разделённые по роли: `home` / `main` / `related[]` (JOIN `directions`, ORDER BY `m.role, d.number`). `DirectionRef` — id/number/name/type/status (type/status — `::text` из PG enum). |
 |Публичный API:
@@ -11333,6 +11345,9 @@
 ТЕХДОЛГ: `hasProfileAuthorRole` дублирует `hasAnyRole`/`viewerHasAssessorRole` из других файлов; `evidence_form`/`security_constraints` принимаются как есть без схемы (jsonb).
 `toTaskProfile` приводит `permit_ids`/`required_atoms` из `null` в `[]` — для legacy-строк (защитная нормализация).
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.04 (seed-passport), I.9.09.11 (test-passport-v3). |
+
+|C.1.08.02|Core|Passport/EligibilityData|TypeScript|src/core/passport/eligibility-data.ts|C.1.01.01, C.1.10.02, C.1.11.02, L.0.01.09|v.0.0.01|Draft|C.1.10.01, C.1.17.02, C.1.10.02, C.1.11.02|
+|Описание: Общие загрузчики данных атомного допуска одного участника (только SELECT): строки каталога атомов для evaluator (`loadEvaluatorAtoms`), состояния участника с датой активной оценки (`loadParticipantStates`), его Permit-ы (`loadParticipantPermitRows`), версии атомов (`loadAtomVersions`) и проверка существования участника (`participantExists`). Вынесены этапом 7 из приватных функций `matching.ts`, чтобы `matchTask` и CoordinatorCapabilityProfile читали паспорт одним кодом. Необязательный `ctx.client` выполняет запросы внутри уже открытой транзакции. Правил допуска не содержит. |
 
 |C.1.09.01|Core|Passport/Teaching|TypeScript|src/core/passport/teaching.ts|C.0.01.02, L.0.01.01, L.0.01.09, C.1.01.01|v.0.0.01|Draft|I.9.09.20, I.9.09.11|
 |Описание: TeachingRelation per-atom + readiness (Фаза 3a, §12) + MentorQuestions (§12.x). **A22**: `participants.mentor_id` — «основной наставник»; `teaching_relations` — per-atom детализация; обе структуры живут, `?scope=mentor` проверяет обе. **A23**: readiness — вычисляемое; критерий `P≥7 + X≥5 + E≥5` (для применимых dimension); `U`/`D` не участвуют. Контракт: `assign` — mentor сам назначает mentee, требует `readiness='ready'`; UNIQUE(mentor, mentee, atom) WHERE active → 409; `revoke` — только mentor (создатель) или `FIRST_ARCHITECT`. `computeReadiness` / `getMentorsForAtom` — подбор наставников по атому. MentorQuestions: `createMentorQuestion` (A40: если mentorId не задан — fallback на primary mentor; валидация atom/mentor), `getMyQuestions` / `getMentorQuestions` (с опц. status), `answerMentorQuestion` (A41: только mentor_id или FIRST_ARCHITECT; `first_response_at` COALESCE; `closed` → 409). `passport_history_events`: `teaching_relation_created` / `teaching_relation_revoked` / `mentor_question_asked` / `mentor_question_answered`. |
@@ -11515,6 +11530,12 @@
 - **`recordAccess`** — пишет в `passport_access_log`; при массовом `getCandidates` — нагрузка на БД; roadmap — батч.
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.05 (test-passport-v2), I.9.09.11 (test-passport-v3). |
 
+|C.1.10.02|Core|Passport/RequirementEvaluator|TypeScript|src/core/passport/requirement-evaluator.ts|C.1.01.01, C.1.06.02|v.0.0.01|Draft|C.1.10.01, C.1.10.03, C.1.17.01|
+|Описание: Единый чистый evaluator требований Matching (§4.8): `evaluateRequiredAtom(req, atom, states, now)` возвращает gap или null. Порядок: атом найден (`atom_not_found`), атом approved (`atom_not_approved`), критерии approved (`criteria_not_approved`); затем по каждому требуемому измерению: применимость не определена (`applicability_undetermined`), решена как неприменимо (не проверяется), нет текста критерия (`assessment_criteria_invalid`), нет подтверждённого уровня (`not_assessed`), уровень ниже минимума (`below_minimum`), покрыто, но подтверждение не свежее (`stale_or_unverified`). Покрыто = level не null, статус confirmed или provisional, level ≥ min; нулевой уровень это измеренный ноль. Точные причины по измерениям лежат в `dimensionReasons`. `matchTask`, `getCandidates` и CoordinatorCapabilityProfile обязаны вызывать его и не иметь собственных правил (закреплено тестом). Экспортирует `ROLE_CRITICAL`. |
+
+|C.1.10.03|Test|Passport/RequirementEvaluator|TypeScript|src/core/passport/requirement-evaluator.test.ts|C.1.01.01, C.1.10.02|v.0.0.01|Draft|C.1.10.02|
+|Описание: Unit-тесты `requirement-evaluator.ts`: проверки на уровне атома, применимость (в том числе каноническая форма), содержание критериев, покрытие (0 не равен отсутствию оценки), свежесть; а также тест-страж: `matching.ts` не должен заново реализовывать правила требований (§4.8). |
+
 |C.1.11.01|Core|Passport/Permits|TypeScript|src/core/passport/permits.ts|C.0.01.02, L.0.01.01, L.0.01.09, C.1.01.01|v.0.0.01|Draft|I.9.09.20, I.9.09.30|
 |Описание: Permit (§10.3, Фаза 3b) — допуск **НЕ выводится из уровней атомов** (высокий P=9 не даёт допуск; допуск — отдельная процедура с эмитентом). Справочник: `createPermit` (только `FIRST_ARCHITECT|COUNCIL_MEMBER`, `permitId` матчит `PERMIT.NAME.NNNN`, повтор → `ConflictError`), `listPermits(status)`. Выдача: `issuePermitToParticipant` (только `FIRST_ARCHITECT|OTC|COUNCIL_MEMBER`, permit должен быть `active`, повторный активный → `ConflictError`). Отзыв: `revokeParticipantPermit` — только `issued_by` (issuer) или `FIRST_ARCHITECT`, идемпотентно для уже `revoked`, обязателен `reason`. `getParticipantPermits(subjectId, viewerId)` — свои: все статусы; чужие: только `active` + `verification_data` маскируется в `{}` (§18.2). **Effective `valid_until` = min(participant_permits, permits)** через `pickEffectiveValidUntil`; `isExpired` вычисляется на чтении, `status` в БД не переписывается (cron — Фаза 3c). |
 |Публичный API:
@@ -11553,6 +11574,12 @@
 ТЕХДОЛГ: валидация `verification_data` не делается — принимается любой JSONB; при отзыве не маскируется (только при чтении чужих).
 СВЯЗЬ С C.1.10.01: `pickEffectiveValidUntil` — единый источник правды для effective `valid_until` в matching и в выдаче.
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.20 (smoke-passport-teaching), I.9.09.30 (run-permits-expire). |
+
+|C.1.11.02|Core|Passport/PermitGap|TypeScript|src/core/passport/permit-gap.ts|C.1.01.01|v.0.0.01|Draft|C.1.11.01, C.1.11.03, C.1.10.01, C.1.17.01|
+|Описание: Единая чистая проверка Permit-ов одного участника: `evaluatePermitGap(permitIds, rows, nowMs)` возвращает первый непокрытый Permit (`absent`, `expired` или `revoked`, `reason = missing_permit`) либо null. Правила: нет записи, значит absent; есть active, то смотрится effective valid_until (меньший из срока записи участника и срока самого Permit; сравнение строгое: срок, истекающий ровно сейчас, ещё действует); нет active, но есть expired, значит expired; иначе revoked. Раньше эта логика была написана дважды в `matching.ts`; теперь её используют `matchTask`, `getCandidates` и CoordinatorCapabilityProfile. Содержит `pickEffectiveValidUntil` (реэкспортируется из `permits.ts`). Без БД. |
+
+|C.1.11.03|Test|Passport/PermitGap|TypeScript|src/core/passport/permit-gap.test.ts|C.1.11.02|v.0.0.01|Draft|C.1.11.02|
+|Описание: Unit-тесты `permit-gap.ts` (18): отсутствие, истечение и отзыв Permit, приоритет active над старыми записями, минимум из двух сроков, строгая граница «ровно сейчас», первый непокрытый Permit в заданном порядке. Проверены мутациями правил. |
 
 |C.1.12.01|Core|Passport/Teams|TypeScript|src/core/passport/teams.ts|C.0.01.02, L.0.01.01, L.0.01.09, C.1.01.01|v.0.0.01|Draft|I.9.09.11, I.9.09.12|
 |Описание: TeamCapability (§11.4, Фаза 3c) — **отдельная сущность**, не атом и не сводится к сумме индивидуальных оценок. **A47**: `participants` — JSONB массив UUID; `assessor_id ∉ participants` (триггер в БД + API-валидация с 403). **A48**: создание — `FA|COUNCIL_MEMBER|OTC`; оценка — `FA|VERIFIER`. **A56**: `criteria_scores` — `{[k]: number 0..9}`, ключи ⊆ `criteria`. **A57**: payload `team_assessed`. **A59**: TeamCapability **не входит** в width/depth индивидуального паспорта. Жизненный цикл: `draft` → `active` (опц.) → `assessed` (при оценке) → `deprecated` (A75). `updateTeam` — автор или TEAM_CREATOR_ROLES; если `assessor_id` попадает в новые `participants` → `ValidationError` (страховка перед триггером). `deprecateTeam` — идемпотентно для `deprecated`; payload `team_deprecated`. |
@@ -11644,6 +11671,12 @@
 СВЯЗЬ С A60–A70: реализованы A60–A69 (anchors, sessions, assign, score, report); A70 — вне файла (submitAssessment).
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.13 (test-passport-v5), I.9.09.14 (test-passport-v6). |
 
+|C.1.13.02|Core|Passport/CalibrationSnapshot|TypeScript|src/core/passport/calibration-snapshot.ts|C.0.01.02, C.1.01.01|v.0.0.01|Draft|C.1.13.01, C.1.13.03, D.2.01.74|
+|Описание: Чистая (без БД) логика калибровочного снимка и признака pilot (§4.10): `assertCalibrationAllowed` (anchor и сессию можно создавать по атомам candidate, draft, in_review, approved, но не deprecated; по явно неприменимому измерению нельзя, по undetermined можно), `snapshotOf` (версия атома, статус атома, статус критериев на момент создания), `isPilotSnapshot` и `combinePilot` (pilot вычисляется из снимка; неизвестный снимок даёт null и никогда не production), `isCalibrationStale`. Калибровка не утверждает атом и критерии. Используется `calibration.ts`; данные хранит миграция 074. |
+
+|C.1.13.03|Test|Passport/CalibrationSnapshot|TypeScript|src/core/passport/calibration-snapshot.test.ts|C.0.01.02, C.1.01.01, C.1.13.02|v.0.0.01|Draft|C.1.13.02|
+|Описание: Unit-тесты `calibration-snapshot.ts`: допуск по статусу атома и по применимости измерения, признак pilot и его объединение, устаревание калибровки; тест-страж: `calibration.ts` никогда не пишет в `competency_atoms` (§8.5 п.2). |
+
 |C.1.14.01|CORE|Passport|TypeScript|src/core/passport/graph.ts|C.1.01.01, C.0.01.04, L.0.01.09|v.0.0.1|Draft|-|
 |Описание: **Граф паспорта (Фаза 3d, §8.4).** Возвращает **узлы (54 атома) + рёбра (133 связи) + метаданные для viewer'а:** `dimensions` (U/X/D/P/E), `directions` (home/main/related), `isWidth`/`isDepthExecution`/`isDepthUnderstanding`/`isDepthFull` (флаги для UI-подсветки). **Один запрос на узлы-атомы + один на directions (batch) + один на states (batch) + один на рёбра** — для 54 узлов O(270) строк, приемлемо. **Фильтры:** `cluster` (по кластеру), `direction` (по номеру направления через `atom_direction_map`), `filter` (`'all'|'assessed'|'not_assessed'` — по наличию confirmed-оценки у viewer'а). `deprecated` атомы — вне обзора (не попадают в граф). **Рёбра** — только между узлами, попавшими в фильтр (чтобы не было «висячих» рёбер). |
 |Публичный API:
@@ -11730,6 +11763,42 @@
 СВЯЗЬ С C.1.02.01 (`catalog.ts`): `competency_atoms` — общая таблица; `mergeProposal` пишет в неё, `catalog.ts` читает.
 ТЕХДОЛГ: `update_atom` не позволяет обнулить поле; `bump` только через payload (нет отдельного endpoint); `listProposals` — простые фильтры, пагинация только через `limit` (без offset).
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.09.40 (seed-catalog-v04), I.9.09.41 (test-catalog-v04). |
+
+|C.1.15.02|Core|Passport/CatalogPayloadValidation|TypeScript|src/core/passport/catalog-payload-validation.ts|C.0.01.02, C.1.01.01, C.1.06.02|v.0.0.01|Draft|C.1.15.01, C.1.15.03, C.1.06.02|
+|Описание: Чистая строгая валидация payload предложений каталога (§3.5, §4.9): `validateNewAtomPayload`, `validateUpdateAtomPayload`, `validateDeprecateAtomPayload`, `validateAssessmentCriteria`, `validateDimensionApplicability`, `validateFreshnessPolicy`. Неизвестные ключи отвергаются; критерии: только `status` и непустые тексты U/X/D/P/E (новый атом не стартует с approved-критериями); применимость: только каноническая форма `{ state, name?, reason? }` (старый boolean не принимается); `practice_review_policy`: только `to_calibrate` или `P<n>M`; version нового атома x.y.z. Вызывается при создании предложения и перед слиянием (`mergeProposal`), чтобы в `competency_atoms` не попадал JSONB, который не понимают assessment, Matching и движок свежести. |
+
+|C.1.15.03|Test|Passport/CatalogPayloadValidation|TypeScript|src/core/passport/catalog-payload-validation.test.ts|C.1.15.02|v.0.0.01|Draft|C.1.15.02|
+|Описание: Unit-тесты `catalog-payload-validation.ts`: кривые payload новых и обновляемых атомов и deprecate (лишние ключи, неверные формы, статусы), критерии, применимость, политика свежести. |
+
+|C.1.16.01|Core|Passport/XskCatalog|TypeScript|src/core/passport/xsk-catalog.ts|C.0.01.02, L.0.01.09|v.0.0.01|Draft|D.2.01.75, C.1.16.02, C.1.16.03|
+|Описание: Read-only доступ к импортированному каталогу XSK (миграция 075, этап 6a): версии каталога, области, подобласти, навык, список навыков с фильтрами и пагинацией (`listXskCatalogVersions`, `getXskCatalogVersion`, `listXskDomains`, `listXskSubdomains`, `getXskSkill`, `listXskSkills`). Навыки XSK это не атомы CYB.ATOM и не уровни паспорта; модуль не связан с crosswalk, Matching и допусками. |
+
+|C.1.16.02|Core|Passport/XskCatalogParse|TypeScript|src/core/passport/xsk-catalog-parse.ts|—|v.0.0.01|Draft|C.1.16.01, C.1.16.03, C.1.16.06|
+|Описание: Чистый (без БД и без библиотеки xlsx) разбор и валидация каталога XSK (этап 6a, §4.2): `parseXskCatalog` читает уже загруженные строки листов; колонки ищутся по именам заголовков; значения сохраняются дословно (пустое → null); проверяются форматы ID, уникальность, ссылочная целостность, совпадение названий и счётчиков на листе «Области»; все найденные проблемы собираются в одну `XskCatalogValidationError`. Принимается только закреплённый снимок (`KNOWN_XSK_SOURCES`, SHA-256): неизвестный файл, в том числе пересохранённый в Excel, импортировать нельзя. Критерии, HRisk, маршруты, направления и ЗПО намеренно не читаются. Экспорт: `computeSkillContentHash`, `sha256Hex`, `findKnownSource`. |
+
+|C.1.16.03|Core|Passport/XskImport|TypeScript|src/core/passport/xsk-import.ts|C.0.01.02, C.1.16.02, L.0.01.09|v.0.0.01|Draft|D.2.01.75, C.1.16.02, I.9.09.54|
+|Описание: Импорт закреплённого снимка каталога XSK в read-only таблицы `xsk_*` (миграция 075, этап 6a): `importXskCatalog`. Пишет только в `xsk_*` (версия, области, подобласти, навыки); атомы, паспорта, оценки, направления и статусы не затрагиваются. Идемпотентен: повторный импорт возвращает `already_imported` после сверки сохранённого с файлом (набор Skill_ID и хэш содержимого каждой записи); конкурентные импорты сериализуются advisory-lock; любое расхождение (та же версия с другим SHA, тот же SHA под другой версией, сохранённое не совпадает с файлом) даёт `ConflictError` без правок. |
+
+|C.1.16.04|Core|Passport/XskCrosswalkRules|TypeScript|src/core/passport/xsk-crosswalk-rules.ts|C.0.01.02|v.0.0.01|Draft|D.2.01.76, C.1.16.05, C.1.16.07|
+|Описание: Чистая логика crosswalk XSK ↔ CYB.ATOM (этап 6b, §4.3): закрытые словари: тип связи (`refines`, `overlaps`, `contextualizes`), scope (`catalog`), состояния (`candidate`, `in_review`, `approved`, `rejected`, вычисляемое `expired`), роли (`FIRST_ARCHITECT`, `COUNCIL_MEMBER`). Матрица `ALLOWED_TRANSITIONS` и `canTransition` зеркалят триггер `xsk_crosswalk_decision_guard` миграции 076; `validateCandidateLinkInput`, `validateTransitionInput`. Влиять на Matching, назначение и допуски вправе только связь с `is_effective`. |
+
+|C.1.16.05|Core|Passport/XskCrosswalk|TypeScript|src/core/passport/xsk-crosswalk.ts|C.0.01.02, C.1.16.01, C.1.16.04, L.0.01.01, L.0.01.09|v.0.0.01|Draft|D.2.01.76, C.1.16.04, C.1.16.07, C.1.17.02, I.9.09.57|
+|Описание: Сервис crosswalk XSK ↔ CYB.ATOM (этап 6b, миграция 076): `createCandidateLink`, `transitionLink`, `getLinkDetail`, `getLinkHistory`, `listLinks`, `listEffectiveLinksForAtom`, `recordNoDirectMatch`, `listNoDirectMatch`. Создавать связи, переводить их по состояниям и фиксировать «прямого соответствия нет» вправе только `FIRST_ARCHITECT` и `COUNCIL_MEMBER`; инициатор не может утвердить свою связь (проверка и в сервисе, и в триггере БД); связь привязана к версии атома и каталога и при смене версии становится `expired`. Matching, назначение и допуски читать этот модуль не вправе (закреплено тестом); единственное исключение это загрузчик CoordinatorCapabilityProfile (C.1.17.02): он читает только `listEffectiveLinksForAtom` и только для записи происхождения. Все функции принимают необязательный `ctx.client` (работа внутри открытой транзакции). |
+
+|C.1.16.06|Test|Passport/XskCatalogParse|TypeScript|src/core/passport/xsk-catalog-parse.test.ts|C.1.16.02|v.0.0.01|Draft|C.1.16.02, C.1.16.03|
+|Описание: Unit-тесты `xsk-catalog-parse.ts`: корректный вход, сбор всех проблем валидации, хэш содержимого навыка, закреплённые источники; тест-страж: `xsk-import.ts` пишет только в таблицы `xsk_*` (этап 6a). |
+
+|C.1.16.07|Test|Passport/XskCrosswalkRules|TypeScript|src/core/passport/xsk-crosswalk-rules.test.ts|C.0.01.02, C.1.16.04|v.0.0.01|Draft|C.1.16.04, C.1.16.05, C.1.17.02|
+|Описание: Unit-тесты и стражи crosswalk (этап 6b): словари закрыты, независимый эталон 7 допустимых переходов, валидация входа, `mapCrosswalkDbError`, TS-правила не расходятся с миграцией 076. Страж потребителей: crosswalk читает ровно один файл вне crosswalk-модулей (загрузчик CoordinatorCapabilityProfile, C.1.17.02), только через `listEffectiveLinksForAtom` и без записи; `xsk-crosswalk.ts` append-only и ограничен своими таблицами. |
+
+|C.1.17.01|Core|Passport/CoordinatorCapabilityProfile|TypeScript|src/core/passport/coordinator-capability-profile.ts|C.0.01.02, C.1.01.01, C.1.10.02, C.1.11.02|v.0.0.01|Draft|C.1.17.02, C.1.17.03, C.1.10.02, C.1.11.02, I.9.09.58|
+|Описание: CoordinatorCapabilityProfile, ядро (Фаза 1, этап 7, §4.11): вычисляемая проекция подтверждённых данных паспорта участника на зону ответственности; не хранилище уровней и не способ получить допуск. `computeCoordinatorCapabilityProfile` проверяет три набора требований (предметные атомы, координационная деятельность, ОТК) тем же контрактом, что `matchTask` (`evaluateRequiredAtom`, `evaluatePermitGap`). Статусы: `needs_review` (набор требований не объявлен, то есть `missing_atom_requirement`; нет ссылки на решение о направлении/ЗПО; атом, критерии или применимость не утверждены), `has_gaps` (источники утверждены, но у участника не хватает уровня, свежести или Permit), `ready`; `needs_review` приоритетнее, gaps при этом всё равно перечисляются. Неизвестное никогда не считается покрытием. `sources` хранит версии атомов, паспортные факты, Permit-ы и связи XSK как запись происхождения, не влияющую на статус. `assignmentEnabled` всегда false: автоназначения в фазе 1 нет. Чистый модуль: без БД и без обращений к crosswalk. |
+
+|C.1.17.02|Core|Passport/CoordinatorCapabilityProfileLoader|TypeScript|src/core/passport/coordinator-capability-profile-loader.ts|C.0.01.02, C.1.08.02, C.1.16.05, C.1.17.01|v.0.0.01|Draft|C.1.17.01, C.1.08.02, C.1.16.05, I.9.09.58|
+|Описание: Загрузчик CoordinatorCapabilityProfile (этап 7): `buildCoordinatorCapabilityProfile(scope, participantId, ctx?)` читает атомы, версии, состояния и Permit-ы через общие загрузчики `eligibility-data.ts`, а действующие связи XSK через `listEffectiveLinksForAtom` (единственное разрешённое тестом обращение к crosswalk вне его модулей, только для записи происхождения), затем вызывает чистое ядро. Только чтение, профиль нигде не сохраняется. Неизвестный участник даёт `NotFoundError`. Журнал доступа к чужому паспорту не ведётся (у сервиса пока нет точки входа): будущий потребитель обязан вызывать `recordAccess`, как `matchTask`. Связи XSK читаются отдельным запросом на каждый атом. |
+
+|C.1.17.03|Test|Passport/CoordinatorCapabilityProfile|TypeScript|src/core/passport/coordinator-capability-profile.test.ts|C.0.01.02, C.1.01.01, C.1.08.02, C.1.10.02, C.1.11.02, C.1.17.01|v.0.0.01|Draft|C.1.17.01, C.1.17.02|
+|Описание: Unit-тесты ядра CoordinatorCapabilityProfile: все статусы и их приоритет; «неизвестное не равно покрытию» (пустой, null или отсутствующий набор, нет решения о направлении); проблемы стороны источника (атом candidate или draft, критерии, применимость, атом не найден); пробелы участника (уровень, stale, Permit); совпадение результата с `evaluateRequiredAtom` и `evaluatePermitGap`; независимость статуса от связей XSK; валидация входа; тесты «один путь данных» с `matching.ts`. Проверены мутациями. |
 
 |D.2.01.01|DB|Migration|SQL|db/migrations/001_extensions.sql|—|v.0.0.01|Draft|D.2.01.02|
 |Описание: Первая миграция. Устанавливает 5 PostgreSQL-расширений, без которых не поднимается ни одна последующая миграция. Идемпотентна (IF NOT EXISTS). Завершается DO-блоком, который выводит список установленных расширений через RAISE NOTICE. Дополняет удалённые D.1.* schema: pgcrypto (gen_random_uuid, шифрование PII), postgis (GEOGRAPHY для participants.geolocation, tasks.location, reports.geolocation, cultural_centers.location), pg_trgm (триграммный поиск в справочниках), btree_gist (TSTZRANGE-индексы: balance_metrics.period, mood_metrics.period), uuid-ossp (резерв).
@@ -13957,6 +14026,18 @@
 - **`CREATE INDEX IF NOT EXISTS`** — no-op, если индекс уже есть; при переименовании — старый индекс останется (нужен `DROP INDEX` — roadmap).
 - **`idx_tasks_kind_status`** — потенциально дублирует `idx_tasks_direction_kind_status` (первая колонка `direction_id` — не `kind`); но для запросов без `direction_id` — нужен.
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.79 (Сценарий 2 — `getPlanProgress`/`getPlanTree` с `kind='deliverable'`; I.9.04.74 — package без expected_result; I.9.09.43 — §7.5). |
+
+|D.2.01.73|DB|Migration|SQL|db/migrations/073_applicability_tristate.sql|—|v.0.0.01|Draft|C.1.01.01, C.1.01.03|
+|Описание: Фаза 1, этап 4b (§4.5 плана): каноническая трёхзначная форма применимости измерений атомов. Конвертирует `dimension_applicability[dim]` из `{ applicable: boolean }` в `{ state: applicable / not_applicable / undetermined, reason?, name? }`: старое `true` у неутверждённого атома становится `undetermined` (повышать без подтверждённого решения нельзя), `false` без причины тоже `undetermined`, `false` с причиной даёт `not_applicable`; объект с готовым `state` не трогается. Конвертацию выполняет SQL-функция `passport_convert_applicability_v073`; прежние значения сохраняются в таблице `competency_atoms_applicability_backup_073` (откат описан в шапке миграции). Идемпотентна. |
+
+|D.2.01.74|DB|Migration|SQL|db/migrations/074_calibration_snapshot.sql|—|v.0.0.01|Draft|C.1.13.01, C.1.13.02|
+|Описание: Фаза 1, этап 5 (§4.10): снимок атома при создании калибровочного anchor и сессии: версия атома, статус атома и статус критериев на момент создания. Признак `pilot` вычисляется из снимка, а не из текущего состояния атома, поэтому материал по неутверждённому атому не превращается в production, когда атом позже утвердят. У старых записей колонки остаются NULL («неизвестно», `pilot = null`); задним числом снимок не восстанавливается. Колонки снимка неизменяемы (в том числе NULL → значение), защита триггером. Идемпотентна. |
+
+|D.2.01.75|DB|Migration|SQL|db/migrations/075_xsk_catalog.sql|—|v.0.0.01|Draft|C.1.16.01, C.1.16.02, C.1.16.03|
+|Описание: Фаза 1, этап 6a (§4.2): read-only проекция каталога XSK версии 0.9.1 (источник `docs/XartIA_Skill_Catalog.xlsx`, закреплён по SHA-256): области (24), подобласти (96) и навыки (322) со всеми полями записи. Версия каталога входит в ключ каждой записи: новая версия добавляет строки и ничего не перезаписывает. Критерии, HRisk, маршруты, направления и crosswalk здесь намеренно не хранятся. Таблицы неизменяемы: триггеры запрещают UPDATE, DELETE и TRUNCATE. Импорт не создаёт атомы и не меняет паспорта. |
+
+|D.2.01.76|DB|Migration|SQL|db/migrations/076_xsk_crosswalk.sql|—|v.0.0.01|Draft|C.1.16.04, C.1.16.05|
+|Описание: Фаза 1, этап 6b (§4.3): crosswalk XSK ↔ CYB.ATOM. `xsk_atom_crosswalk_links` хранит неизменяемые факты связи (версия каталога + Skill ID, атом + версия атома, тип refines / overlaps / contextualizes, scope `catalog`, основание, инициатор); `xsk_atom_crosswalk_decisions` это неизменяемый журнал решений candidate → in_review → approved или rejected; `xsk_atom_match_reviews` фиксирует итог «прямого соответствия нет» (это не связь); представление `xsk_atom_crosswalk_current` даёт текущее состояние и признак `is_effective`. Состояние равно последнему решению журнала; триггер `xsk_crosswalk_decision_guard` проверяет допустимые переходы и запрет самоутверждения. Утверждённая связь перестаёт действовать (`expired`), когда версия атома или каталога перестаёт совпадать со связью либо атом deprecated. |
 
 |F.4.01.01|Frontend|App|React|src/web/App.tsx|F.4.01.02, F.4.01.03, F.4.01.04, F.4.99.09, F.4.99.11, F.4.99.12, F.4.99.13, F.4.99.17, F.4.04.01, F.4.04.02–07, **F.4.04.10**, F.4.02.15, F.4.02.17, F.4.02.24|v.0.0.06|Draft|—|
 |Описание: Точка входа web-приложения. QueryClientProvider + BrowserRouter. Все защищённые маршруты — RequireAuth + Layout. Вложенная группа `/admin` с **7 дочерними роутами** (WebhooksPage добавлена). **Добавлены маршруты `/psy`, `/chat`, `/automation`, `/quanta`**. Корень `/` редиректит на `/workspace`. Публичные: /login, /register, /waiting/:request_id. |
@@ -32629,6 +32710,51 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 - **`listMyPractices` asTeacher/asLearner** — `{ asTeacher, asLearner }` (контракт A.1.31.01: `listMyPractices` возвращает `{ data: { asTeacher, asLearner } }`; тест читает `d.asTeacher`/`d.asLearner` — на верхнем уровне `r.data`; если контракт — `{ data: { asTeacher, ... } }` — тест бы упал; в коде `reply.send({ ...data })` — `data` = `{ asTeacher, asLearner }`, поэтому `r.data.asTeacher` — ок).
 - **`practice` cleanup** — «каскадно через tasks»: в C.1.09.02 `task_practices` FK на `source_task_id`/`learner_task_id` — ON DELETE CASCADE; при удалении `tasks` (кроме `task_profiles`) — практики удаляются.
 ТЕСТОВОЕ ПОКРЫТИЕ: сам I.9.09.43 (приёмочный); косвенно — C.1.09.02 (полный цикл), A.1.31.01 (7 эндпоинтов), §7.5 (accept в C.0.07.02).
+
+|I.9.09.44|Script|Lib/RefuseProduction|TypeScript|scripts/lib/refuse-production.ts|—|v.0.0.01|Draft|I.9.09.45, I.9.09.46|
+|Описание: Защита скриптов, которые меняют каталог и паспорта, от запуска не там (§7.1, §8.6 п.7): `refuseProduction(scriptName)` и `checkDestructiveScriptAllowed`. Две независимые проверки: `NODE_ENV=production` (безусловный отказ) и `DATABASE_URL` с «удалённым» хостом (полное доменное имя или публичный IP): отказ без явного `ALLOW_REMOTE_TEST_DB=1`. Локальными считаются localhost, 127.*, ::1, частные сети RFC1918, *.local, *.localhost, *.docker.internal и имена без точки. Это страховка, а не гарантия: имя сервиса в Kubernetes она не отличит от docker-compose. |
+
+|I.9.09.45|Test|Passport/RefuseProduction|TypeScript|scripts/refuse-production.test.ts|I.9.09.44|v.0.0.01|Draft|I.9.09.44|
+|Описание: Unit-тесты `refuse-production.ts`: отказ при `NODE_ENV=production`, классификация удалённого и локального хоста БД, `ALLOW_REMOTE_TEST_DB`, поведение `refuseProduction`. |
+
+|I.9.09.46|Test|Passport/ProductionGuards|TypeScript|scripts/production-guards.test.ts|—|v.0.0.01|Draft|I.9.09.44, I.9.09.45|
+|Описание: Тест-страж покрытия: каждый скрипт, пишущий в таблицы паспорта и каталога (включая переписывание истории оценок через библиотеку фикстур), обязан отказываться работать на production до обращений к БД и API. Новый скрипт с такой записью без защиты уронит тест; есть allowlist. |
+
+|I.9.09.47|Script|Audit/PassportHistory|TypeScript|scripts/audit-passport-history.ts|C.1.01.01, C.1.06.02, L.0.01.09, L.0.01.12|v.0.0.01|Draft|I.9.09.48|
+|Описание: Read-only аудит исторических данных паспорта до включения gate и трёхзначной применимости (§7.2, §10 п.8): сколько оценок и подтверждённых состояний держится на неутверждённых атомах и критериях и на измерениях без решения по применимости, какие оценки устарели, какие апелляции закрыты по неутверждённым атомам. Выполняется в одной транзакции READ ONLY, ничего не исправляет и не удаляет. Запуск: `pnpm tsx scripts/audit-passport-history.ts [--json] [--out audit.json]`. |
+
+|I.9.09.48|Test|Passport/AuditHistory|TypeScript|scripts/audit-passport-history.test.ts|—|v.0.0.01|Draft|I.9.09.47|
+|Описание: Тест-страж: аудит исторических данных паспорта обязан оставаться read-only. |
+
+|I.9.09.49|Script|Report/Applicability|TypeScript|scripts/report-applicability.ts|L.0.01.09, L.0.01.12|v.0.0.01|Draft|D.2.01.73, I.9.09.50|
+|Описание: Read-only отчёт (этап 4b): распределение состояний применимости измерений по статусам атомов; сколько записей ещё в старом boolean-формате (`legacy`) и сколько уже в каноническом (`state`). Запуск: `pnpm tsx scripts/report-applicability.ts`. |
+
+|I.9.09.50|Test|Passport/SmokeApplicability|TypeScript|scripts/test-applicability-migration.ts|C.1.01.01, L.0.01.09, L.0.01.12|v.0.0.01|Draft|D.2.01.73, I.9.09.49|
+|Описание: Smoke миграции 073 (этап 4b): прямой DB-скрипт без API; вызывает SQL-функцию `passport_convert_applicability_v073` и сверяет результат с таблицей правил (§4.5) и с каноническим читателем `getDimensionApplicabilityState`. Ничего не пишет в БД. Запуск: `pnpm tsx scripts/test-applicability-migration.ts`. |
+
+|I.9.09.51|Script|Seed/PassportTestFixtures|TypeScript|scripts/prepare-passport-test-fixtures.ts|I.9.09.01, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|I.9.09.05, I.9.09.52, I.9.09.44|
+|Описание: Только для одноразовой тестовой/CI-БД: делает утверждёнными 17 фикстурных атомов, на которых держатся смоуки паспорта (`CYB.ATOM.0002–0006`, `0009`, `0010`, `0030–0034`, `0042–0046`), и явно принимает решение о применимости (все измерения applicable). Остальные атомы пилотного каталога остаются candidate или draft. Вызывается из `test-passport-v2` (шаг 1c); `seed-passport` возвращает эти атомы в candidate, поэтому смоуки v3–v8 нужно запускать после v2. Защищён `refuseProduction`; никогда не запускать на production-базе. |
+
+|I.9.09.52|Test|Passport/SmokeApprovalGate|TypeScript|scripts/test-passport-approval-gate.ts|I.9.09.10, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|I.9.09.51, I.9.09.05|
+|Описание: Smoke approval gate: утверждённость атома, критериев и применимости как условие оценки. Выполняется только в одноразовой CI-БД после `prepare-passport-test-fixtures` (идёт в CI сразу за `test-passport-v2`). |
+
+|I.9.09.53|Script|Lib/XskXlsx|TypeScript|scripts/lib/xsk-xlsx.ts|C.1.16.02|v.0.0.01|Draft|C.1.16.02, I.9.09.54|
+|Описание: Чтение xlsx каталога XSK (этап 6a): библиотека `read-excel-file` используется только здесь, API её не импортирует. Сначала читаются байты и считается SHA-256, и только закреплённый снимок передаётся парсеру (на повреждённом или пересохранённом zip парсер может зависнуть). Экспорт: `readXskFile`, `parseXskWorkbook`, `readXskWorkbook`. |
+
+|I.9.09.54|Script|Seed/XskCatalog|TypeScript|scripts/import-xsk-catalog.ts|C.1.16.02, C.1.16.03, I.9.09.53, L.0.01.12|v.0.0.01|Draft|C.1.16.03, I.9.09.53, I.9.09.55|
+|Описание: CLI импорта каталога XSK (этап 6a, `pnpm xsk:import`): принимает только закреплённый снимок (SHA-256), идемпотентен, пишет только в `xsk_*`. Запуск: `pnpm tsx scripts/import-xsk-catalog.ts [--file docs/XartIA_Skill_Catalog.xlsx]`. Последняя строка вывода это JSON-итог (его читает смоук). |
+
+|I.9.09.55|Test|Passport/SmokeXskCatalog|TypeScript|scripts/test-xsk-catalog.ts|C.0.01.02, C.1.16.01, C.1.16.02, I.9.09.53, L.0.01.09, L.0.01.12|v.0.0.01|Draft|D.2.01.75, I.9.09.54|
+|Описание: Smoke каталога XSK (миграция 075): прямой DB-скрипт. Настоящий CLI-импорт и идемпотентность, отказ на файле с другим SHA-256, содержимое (версия, счётчики, хэши 322 записей), read-only сервис, неизменяемость таблиц (UPDATE, DELETE, TRUNCATE), изоляция (импорт не меняет атомы, паспорта, оценки, направления). Ничего не удаляет: на пустой БД впервые импортирует каталог. |
+
+|I.9.09.56|Test|Passport/XskRealFile|TypeScript|scripts/xsk-real-file.test.ts|C.1.16.02, I.9.09.53|v.0.0.01|Draft|C.1.16.02, I.9.09.53|
+|Описание: Тест реального файла каталога без БД: `docs/XartIA_Skill_Catalog.xlsx` обязан совпадать по SHA-256 с закреплённым снимком, разбираться и проходить проверки целостности. Страж от подмены и пересохранения файла в Excel. |
+
+|I.9.09.57|Test|Passport/SmokeXskCrosswalk|TypeScript|scripts/test-xsk-crosswalk.ts|C.0.01.02, C.1.16.04, C.1.16.05, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|D.2.01.76, C.1.16.05|
+|Описание: Smoke crosswalk XSK ↔ атом (миграция 076, этап 6b): настоящий код сервиса внутри одной транзакции с откатом (записи crosswalk неизменяемы). Проверяет права (FIRST_ARCHITECT, COUNCIL_MEMBER), словарь, дубликаты, жизненный цикл и запрет самоутверждения, журнал решений, версии (смена версии атома или каталога делает связь expired), что кандидат, отклонённая и устаревшая связи не действуют, что «прямого соответствия нет» не связь, инварианты триггера БД на всех парах состояний; после отката в БД ничего не остаётся. Требует импортированный каталог XSK. |
+
+|I.9.09.58|Test|Passport/SmokeCoordinatorProfile|TypeScript|scripts/test-coordinator-capability-profile.ts|C.0.01.02, C.1.16.05, C.1.17.01, C.1.17.02, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.1.17.01, C.1.17.02, C.1.16.05|
+|Описание: Smoke CoordinatorCapabilityProfile (этап 7): прямой DB-скрипт; настоящий загрузчик в одной транзакции с откатом, фикстуры `CYB.ATOM.9001–9004`. 25 проверок: `ready` только при полном покрытии, действующем Permit и решении о направлении; пустой набор, кандидат-атом, stale-оценка, отозванный Permit и отсутствие решения покрытия не дают; факты профиля совпадают с независимой выборкой сырым SQL; действующая связь XSK попадает в `sources.xskLinks`, но не меняет статус; профиль ничего не пишет; после отката фикстур не остаётся. Требует миграции и импортированный каталог XSK; в CI не входит. |
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
 |Описание: Единый .gitignore для монорепо XartIA Charter 5.0. Исключает артефакты сборки, секреты, IDE/OS-файлы, локальные docker-тома, terraform/k8s-конфиги, мобильные артефакты и подписи целостности. Обеспечивает обязательное требование «секреты вне git» (I.10.02.01) и оставление .env.example в репозитории как контракта конфигурации.|
