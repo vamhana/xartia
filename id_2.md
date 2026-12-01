@@ -409,38 +409,6 @@
 - **`POST /cells` — `number` (1..16)** — уникальность в рамках `parent_cell_id` проверяется в сервисе (`isUniqueViolation` → `ConflictError`).
 - **`POST /cells/:id/members` — `role_in_cell`** — enum из 8 значений; совместимость роли с направлением не проверяется (сервис тоже не проверяет — техдолг C.0.04.02).
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.03 test-cells.ts (полный цикл: login → cleanup → POST /cells → GET /cells → POST /cells/:id/members → GET /cells/:id/members → GET /cells/:id → GET /me → GET /cells/tree/:id). |
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
-|2026-10-25: маршруты наряда ячейки — GET /cells/:id/daily-plan, GET /cells/:id/daily-plan/candidates, POST /cells/:id/daily-plan, POST /cells/:id/daily-plan/:task_id/assign.
-|2026-10-25 (передача): GET /cells/:id/daily-plan/tree и POST /cells/:id/daily-plan/distribute — наряд верхней ячейки делится между дочерними.
 
 |A.1.05.01|API|REST|TypeScript|src/api/mandates/controller.ts|C.0.05.02, L.0.01.03, S.0.01.06, A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06|v.0.0.04|Draft|I.1.7, III.4|
 |Описание: Контроллер Mandates. **11 эндпоинтов**: список / due / get / create / rotate / revoke / process-expired / cooldowns / delegations (list/create/revoke). **Rate-limit (`api.write`) на всех мутациях** (POST /mandates, /rotate, DELETE /mandates, POST /delegations, DELETE /delegations, POST /process-expired). Права: `mandate:C/R/D/Act` через `requireRight`. **`DELETE /mandates/:id` — `reason` из query** (`validateQuery(revokeQuerySchema)`, основной канал; `body.reason` — fallback, Fastify 5 не парсит body для DELETE). `uuidIdParams` из L.0.01.03. 7 Zod-схем (6 публичных + `revokeQuerySchema`). |
@@ -811,30 +779,6 @@
 - **`POST /otc/decisions/:id/appeal` — self-service**; спека молчит о проверке `authorId === requester` в контроллере — проверка в сервисе (`B5`).
 - **`writeLimit` (api.write)** — общий лимит на все мутации (не специфичный для ОТК). Возможно, нужен `otc.write` конфиг.
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.13 test-otc.ts, I.9.04.14 test-otc-two.ts. |
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
-|2026-10-26: GET /otc/criteria, GET /otc/sla.
-|2026-10-26: POST /otc/escalate; criteria в теле accept/decide.
 
 |A.1.10.01|API|REST|TypeScript|src/api/signals/controller.ts|C.0.10.02, C.0.34.02, L.0.01.03, S.0.01.06, A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06|v.0.0.02|Draft|II.1|
 |2026-10-25: создание сигнала принимает subject_plan_id / subject_task_id / subject_cell_id — сигнал можно привязать к плану, ветке или ячейке.
