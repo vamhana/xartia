@@ -43,7 +43,7 @@ jobs:
       - name: Typecheck Web
         run: pnpm typecheck:web
       - name: Unit — passport approval gate
-        run: pnpm exec vitest run --root . src/core/passport/types.test.ts src/core/passport/freshness-policy.test.ts src/core/passport/requirement-evaluator.test.ts src/core/passport/catalog-payload-validation.test.ts src/core/passport/applicability.test.ts src/core/passport/calibration-snapshot.test.ts src/core/passport/xsk-catalog-parse.test.ts src/core/passport/xsk-crosswalk-rules.test.ts src/core/passport/permit-gap.test.ts src/core/passport/coordinator-capability-profile.test.ts scripts/xsk-real-file.test.ts scripts/refuse-production.test.ts scripts/production-guards.test.ts scripts/audit-passport-history.test.ts
+        run: pnpm exec vitest run --root . src/core/passport/types.test.ts src/core/passport/freshness-policy.test.ts src/core/passport/requirement-evaluator.test.ts src/core/passport/catalog-payload-validation.test.ts src/core/passport/applicability.test.ts src/core/passport/calibration-snapshot.test.ts src/core/passport/xsk-catalog-parse.test.ts src/core/passport/xsk-crosswalk-rules.test.ts src/core/passport/permit-gap.test.ts src/core/passport/coordinator-capability-profile.test.ts src/core/work-cells/shift-rules.test.ts scripts/xsk-real-file.test.ts scripts/refuse-production.test.ts scripts/production-guards.test.ts scripts/audit-passport-history.test.ts
       - name: Build API (tsc)
         run: pnpm build
       - name: Build web (vite)
@@ -277,6 +277,14 @@ jobs:
         run: |
           set -o pipefail
           pnpm tsx scripts/test-xsk-crosswalk.ts 2>&1 | tee /tmp/smoke-xsk-crosswalk.log
+
+      # Рабочие ячейки и смены (Фаза 2, этап 2): настоящий код и параллельные сценарии
+      # (8 одновременных вставок, повторы, прямой SQL против гарантий БД). Нужны миграция 077
+      # и хотя бы один участник и направление (seed-base, ensure-architect). Следы чистит сам смоук.
+      - name: Smoke — рабочие ячейки и смены (миграция 077)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-work-cells-shifts.ts 2>&1 | tee /tmp/smoke-work-cells-shifts.log
 
       - name: Smoke — коллектив
         run: |
