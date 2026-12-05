@@ -10,7 +10,8 @@
 // пересекаются; не более 4 неотменённых смен за сутки UTC (защита от гонок:
 // advisory-блокировка в триггере); смена не удаляется, отменённая окончательна;
 // каждое создание, перенос и отмена сопровождается событием истории в той же
-// транзакции (отложенный триггер). Повторный перенос на тот же интервал и
+// транзакции (отложенный триггер). Создание смены также создаёт её ростер: версию 1
+// с шестью пустыми позициями (см. roster.ts). Повторный перенос на тот же интервал и
 // повторная отмена не создают новых событий.
 //
 // ВАЖНО: сервис НЕ проверяет права доступа. У него пока нет точки входа (API
@@ -22,22 +23,20 @@
 // уже открытой транзакции вызывающего (смоуки откатывают её); иначе каждая
 // операция выполняется в собственной транзакции.
 
-import type { PoolClient, QueryResultRow } from 'pg';
+import type { QueryResultRow } from 'pg';
 
-import { query, transaction } from '../../lib/db.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 
+import { createInitialRoster } from './roster.js';
 import {
-  mapShiftDbError,
   parseInstant,
   parseShiftInterval,
   requireText,
   requireUuid,
 } from './shift-rules.js';
+import { inTransaction, requireParticipant, runner, type Run, type WorkCellCtx } from './tx.js';
 
-export interface WorkCellCtx {
-  client?: PoolClient;
-}
+export type { WorkCellCtx };
 
 export interface WorkCell {
   id: string;
@@ -118,38 +117,6 @@ function toEvent(r: ShiftEventRow): ShiftEvent {
   };
 }
 
-type Run = <T extends QueryResultRow>(sql: string, params?: unknown[]) => Promise<T[]>;
-
-function runner(client?: PoolClient): Run {
-  if (client) {
-    return async <T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
-      (await client.query<T>(sql, params)).rows;
-  }
-  return async <T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
-    query<T>(sql, params);
-}
-
-/** Выполняет операцию в транзакции вызывающего (ctx.client) либо в своей. Ошибки БД переводятся в ConflictError. */
-async function inTransaction<T>(ctx: WorkCellCtx | undefined, fn: (run: Run) => Promise<T>): Promise<T> {
-  try {
-    if (ctx?.client) {
-      return await fn(runner(ctx.client));
-    }
-    return await transaction(async (client) => fn(runner(client)));
-  } catch (e) {
-    throw mapShiftDbError(e);
-  }
-}
-
-async function requireParticipant(run: Run, id: string, field: string): Promise<void> {
-  const rows = await run<{ id: string }>(
-    'SELECT id FROM participants WHERE id = $1 AND deleted_at IS NULL', [id],
-  );
-  if (rows.length === 0) {
-    throw new NotFoundError(`Participant (${field})`, id);
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────
 // Рабочая ячейка
 // ─────────────────────────────────────────────────────────────────────
@@ -224,6 +191,8 @@ export async function createShift(actorId: string, input: CreateShiftInput, ctx?
        VALUES ($1, 'created', $2, $3, $4, $5)`,
       [shift.id, actor, basis, startsAt, endsAt],
     );
+    // У каждой смены сразу есть ростер: версия 1 с шестью явно пустыми позициями (миграция 078).
+    await createInitialRoster(run, shift.id, actor, 'initial empty roster');
     return toShift(shift);
   });
 }

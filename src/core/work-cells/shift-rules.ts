@@ -117,12 +117,17 @@ export type ShiftConflictReason =
   | 'shift_immutable'
   | 'shift_cancelled_final'
   | 'shift_history_missing'
+  | 'roster_shift_not_planned'
+  | 'roster_version_conflict'
+  | 'roster_incomplete'
+  | 'roster_time_conflict'
+  | 'roster_confirmation_invalid'
   | 'work_append_only';
 
-const REASON_PREFIX = /^(shift_[a-z_]+|work_append_only):/;
+const REASON_PREFIX = /^(shift_[a-z_]+|roster_[a-z_]+|work_append_only):/;
 
 /**
- * Преобразует ошибку БД (триггеры и ограничения миграции 077) в ConflictError
+ * Преобразует ошибку БД (триггеры и ограничения миграций 077 и 078) в ConflictError
  * с машинной причиной. Прочие ошибки возвращаются без изменений.
  */
 export function mapShiftDbError(error: unknown): unknown {

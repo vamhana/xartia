@@ -241,7 +241,7 @@ async function scenario(): Promise<void> {
   await msg('8f. удалять историю нельзя: work_append_only', 'DELETE FROM shift_events WHERE shift_id = $1', [s1.id], 'work_append_only');
   await msg('8g. очищать историю нельзя: work_append_only', 'TRUNCATE shift_events', [], 'work_append_only');
   await msg('8h. TRUNCATE shifts CASCADE нельзя: work_append_only', 'TRUNCATE shifts CASCADE', [], 'work_append_only');
-  await msg('8h2. TRUNCATE shifts, shift_events нельзя: work_append_only', 'TRUNCATE shifts, shift_events', [], 'work_append_only');
+  eq('8h2. TRUNCATE shifts, shift_events отклоняется (ссылки из ростера и истории)', (await rawError('TRUNCATE shifts, shift_events')) !== null, true);
   eq('8h3. обычный TRUNCATE shifts отклоняется (ссылка из истории)', (await rawError('TRUNCATE shifts')) !== null, true);
   await msg('8i. смена без события истории не фиксируется: shift_history_missing',
     "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-05-01T00:00:00Z', '2098-05-01T02:00:00Z', 'без истории', $2)", [cellC.id, actor], 'shift_history_missing');
@@ -270,6 +270,10 @@ async function cleanup(): Promise<void> {
       await c.query("SET LOCAL session_replication_role = 'replica'");
       const tasks = (await c.query('SELECT id FROM tasks WHERE description = $1', [MARKER])).rows.map((r: { id: string }) => r.id);
       const cells = (await c.query('SELECT id FROM work_cells WHERE task_id = ANY($1::uuid[])', [tasks])).rows.map((r: { id: string }) => r.id);
+      const versions = (await c.query('SELECT rv.id FROM roster_versions rv JOIN shifts s ON s.id = rv.shift_id WHERE s.work_cell_id = ANY($1::uuid[])', [cells])).rows.map((r: { id: string }) => r.id);
+      await c.query('DELETE FROM roster_confirmations WHERE roster_version_id = ANY($1::uuid[])', [versions]);
+      await c.query('DELETE FROM roster_positions WHERE roster_version_id = ANY($1::uuid[])', [versions]);
+      await c.query('DELETE FROM roster_versions WHERE id = ANY($1::uuid[])', [versions]);
       await c.query('DELETE FROM shift_events WHERE shift_id IN (SELECT id FROM shifts WHERE work_cell_id = ANY($1::uuid[]))', [cells]);
       await c.query('DELETE FROM shifts WHERE work_cell_id = ANY($1::uuid[])', [cells]);
       await c.query('DELETE FROM work_cells WHERE id = ANY($1::uuid[])', [cells]);
