@@ -20,6 +20,9 @@
 // покрытие требований плана текущим составом общим контрактом паспорта
 // (evaluateRequiredAtom, evaluatePermitGap) и НЕ принимает решения о допуске.
 //
+// Состав на момент времени и назначения участника: getRosterAt, getParticipantAssignment,
+// listParticipantAssignments (контракт для рабочих нарядов Фазы 4).
+//
 // Сервис НЕ проверяет права на изменение ростера (у него нет точки входа; модель
 // прав это Фаза 3): автор и причина записываются как факты. Исключение, заданное
 // ТЗ: подтверждает версию только участник на позиции координатора.
@@ -50,7 +53,7 @@ import {
   type RosterChange,
   type RosterSummary,
 } from './roster-rules.js';
-import { requireText, requireUuid } from './shift-rules.js';
+import { parseInstant, requireText, requireUuid } from './shift-rules.js';
 import { inTransaction, requireParticipant, runner, type Run, type WorkCellCtx } from './tx.js';
 
 export interface RosterPosition {
@@ -191,6 +194,167 @@ export async function getRosterHistory(shiftId: string, ctx?: WorkCellCtx): Prom
     prev = state;
   }
   return out;
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Состав смены на момент времени и назначения участника (ТЗ §3.7; этап 4')
+// ─────────────────────────────────────────────────────────────────────
+
+export interface RosterAsOf extends RosterVersion {
+  asOf: {
+    /** Запрошенный момент. */
+    instant: string;
+    /** С какого момента эта версия действует (время её создания). */
+    validFrom: string;
+    /** До какого момента (время следующей версии); null, если версия по-прежнему текущая. */
+    validUntil: string | null;
+    /** Была ли версия подтверждена координатором к запрошенному моменту. */
+    confirmedAtInstant: boolean;
+  };
+}
+
+/**
+ * Состав смены на момент `at`: версия, действовавшая в этот момент (создана не позже `at`, а следующая
+ * создана позже). До создания первой версии возвращает null. Время версий монотонно возрастает
+ * вместе с номерами (миграция 079), поэтому ответ однозначен. Версии неизменяемы, так что
+ * восстановленный состав не зависит от того, что изменилось позже.
+ */
+export async function getRosterAt(shiftId: string, at: unknown, ctx?: WorkCellCtx): Promise<RosterAsOf | null> {
+  const id = requireUuid(shiftId, 'shiftId');
+  const instant = parseInstant(at, 'at');
+  const run = runner(ctx?.client);
+  const shift = await run<{ id: string }>('SELECT id FROM shifts WHERE id = $1', [id]);
+  if (shift.length === 0) {
+    throw new NotFoundError('Shift', id);
+  }
+  const found = await run<{ version: number }>(
+    'SELECT version FROM roster_versions WHERE shift_id = $1 AND created_at <= $2 ORDER BY version DESC LIMIT 1',
+    [id, instant],
+  );
+  const hit = found[0];
+  if (!hit) {
+    return null;
+  }
+  const roster = await loadRoster(run, id, hit.version);
+  const next = await run<{ at: Date | null }>(
+    'SELECT min(created_at) AS at FROM roster_versions WHERE shift_id = $1 AND version > $2', [id, hit.version],
+  );
+  const confirmedAt = roster.confirmation ? new Date(roster.confirmation.confirmedAt) : null;
+  return {
+    ...roster,
+    asOf: {
+      instant: instant.toISOString(),
+      validFrom: roster.createdAt,
+      validUntil: next[0]?.at ? next[0].at.toISOString() : null,
+      confirmedAtInstant: confirmedAt !== null && confirmedAt.getTime() <= instant.getTime(),
+    },
+  };
+}
+
+export interface ParticipantAssignment {
+  shiftId: string;
+  workCellId: string;
+  shiftStartsAt: string;
+  shiftEndsAt: string;
+  /** planned или cancelled: у отменённой смены назначение недействительно. */
+  shiftStatus: string;
+  positionKey: PositionKey;
+  rosterVersion: number;
+  /** Подтверждена ли версия координатором (на момент запроса). */
+  rosterConfirmed: boolean;
+}
+
+/**
+ * Занимал ли участник позицию в ростере смены на момент `at` (по умолчанию сейчас) и какую.
+ * Это контракт проверки «исполнитель входит в ростер конкретной смены», который понадобится рабочим
+ * нарядам Фазы 4 вместо проверки по постоянному составу `cell_members`. Только факт состава: годность
+ * человека к работе определяет план задачи (см. evaluateRosterAgainstTaskPlan), а у отменённой смены
+ * назначение недействительно (смотрите shiftStatus).
+ */
+export async function getParticipantAssignment(
+  shiftId: string,
+  participantId: string,
+  at?: unknown,
+  ctx?: WorkCellCtx,
+): Promise<ParticipantAssignment | null> {
+  const id = requireUuid(shiftId, 'shiftId');
+  const pid = requireUuid(participantId, 'participantId');
+  const when = at === undefined ? new Date() : parseInstant(at, 'at');
+  const roster = await getRosterAt(id, when, ctx);
+  if (!roster) {
+    return null;
+  }
+  const pos = roster.positions.find((p) => p.participantId?.toLowerCase() === pid.toLowerCase());
+  if (!pos) {
+    return null;
+  }
+  const row = (await runner(ctx?.client)<{ work_cell_id: string; starts_at: Date; ends_at: Date; status: string }>(
+    'SELECT work_cell_id, starts_at, ends_at, status FROM shifts WHERE id = $1', [id],
+  ))[0] as { work_cell_id: string; starts_at: Date; ends_at: Date; status: string };
+  return {
+    shiftId: id,
+    workCellId: row.work_cell_id,
+    shiftStartsAt: row.starts_at.toISOString(),
+    shiftEndsAt: row.ends_at.toISOString(),
+    shiftStatus: row.status,
+    positionKey: pos.positionKey,
+    rosterVersion: roster.version,
+    rosterConfirmed: roster.asOf.confirmedAtInstant,
+  };
+}
+
+export interface ListParticipantAssignmentsOptions {
+  /** Окно [from, to): показываются смены, пересекающие его. Любая граница необязательна. */
+  from?: unknown;
+  to?: unknown;
+  includeCancelled?: boolean;
+}
+
+/**
+ * Текущие назначения участника: смены, в ТЕКУЩЕМ ростере которых он стоит на позиции. Прежние версии
+ * (где его уже сняли) не учитываются. Основа личного расписания участника для Фазы 4.
+ */
+export async function listParticipantAssignments(
+  participantId: string,
+  options: ListParticipantAssignmentsOptions = {},
+  ctx?: WorkCellCtx,
+): Promise<ParticipantAssignment[]> {
+  const pid = requireUuid(participantId, 'participantId');
+  const from = options.from === undefined ? null : parseInstant(options.from, 'from');
+  const to = options.to === undefined ? null : parseInstant(options.to, 'to');
+  const run = runner(ctx?.client);
+  const exists = await run<{ id: string }>('SELECT id FROM participants WHERE id = $1 AND deleted_at IS NULL', [pid]);
+  if (exists.length === 0) {
+    throw new NotFoundError('Participant', pid);
+  }
+  const rows = await run<{
+    shift_id: string; work_cell_id: string; starts_at: Date; ends_at: Date; status: string;
+    position_key: PositionKey; version: number; confirmed: boolean;
+  }>(
+    `SELECT s.id AS shift_id, s.work_cell_id, s.starts_at, s.ends_at, s.status,
+            rp.position_key, rv.version, (rc.id IS NOT NULL) AS confirmed
+       FROM roster_positions rp
+       JOIN roster_versions rv ON rv.id = rp.roster_version_id
+       JOIN shifts s ON s.id = rv.shift_id
+       LEFT JOIN roster_confirmations rc ON rc.roster_version_id = rv.id
+      WHERE rp.participant_id = $1
+        AND rv.version = (SELECT max(v.version) FROM roster_versions v WHERE v.shift_id = s.id)
+        AND ($2::timestamptz IS NULL OR s.ends_at > $2)
+        AND ($3::timestamptz IS NULL OR s.starts_at < $3)
+        AND ($4::boolean OR s.status <> 'cancelled')
+      ORDER BY s.starts_at, s.id`,
+    [pid, from, to, options.includeCancelled === true],
+  );
+  return rows.map((r) => ({
+    shiftId: r.shift_id,
+    workCellId: r.work_cell_id,
+    shiftStartsAt: r.starts_at.toISOString(),
+    shiftEndsAt: r.ends_at.toISOString(),
+    shiftStatus: r.status,
+    positionKey: r.position_key,
+    rosterVersion: r.version,
+    rosterConfirmed: r.confirmed,
+  }));
 }
 
 export interface ChangeRosterInput {

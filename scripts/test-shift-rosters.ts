@@ -1,9 +1,14 @@
 // Фаза 2, этап 3 — Smoke: версионированный ростер смены (миграция 078).
 //
 // Прямой DB-скрипт (без API). Настоящий код сервиса; параллельные сценарии фиксируются
-// (иначе блокировки и ограничения не проверить), поэтому, как и в test-work-cells-shifts,
-// следы помечены и удаляются best-effort в finally (нужен суперпользователь БД: версии,
-// позиции и подтверждения неизменяемы триггерами, смоук отключает их только на время очистки).
+// (иначе блокировки и ограничения не проверить), поэтому остаются следы: задача, рабочие
+// ячейки, смены, версии ростера и участники «smoke-roster-N». Они помечены и удаляются
+// best-effort в finally; удаление требует суперпользователя БД (версии, позиции и
+// подтверждения неизменяемы триггерами). Без суперпользователя следы остаются, и это
+// безопасно: смоук ПЕРЕЗАПУСКАЕМ без очистки. Участники переиспользуются по имени, даты смен
+// выбираются из окна, где у этих участников ещё нет смен, а фикстуры паспорта (атомы,
+// уровни, профиль задачи) создаются внутри транзакции и откатываются. Разовая уборка
+// накопленных следов: scripts/cleanup-work-cells-smoke.sql (под суперпользователем).
 //
 // Проверяет на реальном Postgres:
 //   * у новой смены сразу есть версия 1 с шестью явно пустыми позициями;
@@ -26,15 +31,18 @@
 
 import 'dotenv/config';
 
-import { ConflictError, ForbiddenError, ValidationError } from '../src/core/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../src/core/errors.js';
 import { evaluateRequiredAtom } from '../src/core/passport/requirement-evaluator.js';
 import {
   changeRoster,
   confirmRoster,
   evaluateRosterAgainstTaskPlan,
   getCurrentRoster,
+  getParticipantAssignment,
+  getRosterAt,
   getRosterHistory,
   getRosterVersion,
+  listParticipantAssignments,
 } from '../src/core/work-cells/roster.js';
 import {
   cancelShift,
@@ -80,7 +88,9 @@ async function rawError(sql: string, params: unknown[] = []): Promise<string | n
 }
 const q = async (sql: string, p: unknown[] = []): Promise<any[]> => query(sql, p);
 
-const dayN = (n: number): string => new Date(Date.parse('2098-04-01T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
+/** Смещение окна дат этого запуска: подбирается после создания участников (см. сценарий). */
+let BASE_DAYS = 0;
+const dayN = (n: number): string => new Date(Date.parse('2098-04-01T00:00:00Z') + (BASE_DAYS + n) * 86_400_000).toISOString().slice(0, 10);
 const at = (day: string, hhmm: string): string => `${day}T${hhmm}:00Z`;
 
 async function counts(): Promise<Record<string, number>> {
@@ -110,6 +120,8 @@ async function scenario(): Promise<void> {
   if (!taskId) { fail('0. тестовая задача создана', 'не удалось подобрать external_id'); return; }
   const P: string[] = [];
   for (let i = 0; i < 14; i++) {
+    const existing = (await q('SELECT id FROM participants WHERE name = $1 AND deleted_at IS NULL ORDER BY created_at LIMIT 1', [`smoke-roster-${i}`]))[0]?.id as string | undefined;
+    if (existing) { P.push(existing); continue; }
     for (let t = 0; t < 40; t++) {
       try {
         const salt = `${Date.now().toString(36)}${t}${i}`;
@@ -124,8 +136,22 @@ async function scenario(): Promise<void> {
   }
   if (P.length < 14) { fail('0. созданы 14 участников', P.length); return; }
   const [p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13] = P as [string, string, string, string, string, string, string, string, string, string, string, string, string, string];
+  // Следы прежних запусков (участники, смены) могут остаться, поэтому берём окно дат, где у этих участников смен ещё нет.
+  let windowFound = false;
+  for (let k = 0; k < 2000 && !windowFound; k++) {
+    BASE_DAYS = 20 * (1 + (Math.random() * 2000 | 0));
+    const clash = ((await q(
+      `SELECT count(*)::int AS n FROM roster_positions rp
+         JOIN roster_versions rv ON rv.id = rp.roster_version_id JOIN shifts s ON s.id = rv.shift_id
+        WHERE rp.participant_id = ANY($1::uuid[]) AND s.starts_at >= $2 AND s.starts_at < $3`,
+      [P, `${dayN(-1)}T00:00:00Z`, `${dayN(16)}T00:00:00Z`],
+    ))[0] as { n: number }).n;
+    windowFound = clash === 0;
+  }
+  if (!windowFound) { fail('0. найдено свободное окно дат', 'у участников смоука заняты все окна'); return; }
   const legacyBefore = await counts();
-  pass('0. подготовка: задача и 14 участников');
+  const runStartedAt = ((await q('SELECT clock_timestamp() AS t'))[0].t as Date);
+  pass('0. подготовка: задача, 14 участников и свободное окно дат');
 
   const mkCell = async (): Promise<string> => (await createWorkCell(actor, { taskId })).id;
   const mkShift = async (cell: string, day: string, from: string, to: string): Promise<string> =>
@@ -288,50 +314,156 @@ async function scenario(): Promise<void> {
   eq('7q. отклонённые обходы ничего не изменили: версий у смены s1 по-прежнему 4', ((await q('SELECT count(*)::int AS n FROM roster_versions WHERE shift_id = $1', [s1]))[0] as { n: number }).n, 4);
 
   // ── 8. Интеграция с Фазой 1: покрытие плана задачи (пример «словарь») ─
-  const atoms = [['CYB.ATOM.9201', 'английский'], ['CYB.ATOM.9202', 'русский'], ['CYB.ATOM.9203', 'фиксация'], ['CYB.ATOM.9204', 'координация']];
-  for (const [id, nm] of atoms) {
-    await q(`INSERT INTO competency_atoms (atom_id, cluster, name, definition, assessment_criteria, dimension_applicability, freshness_policy, status, version)
-             VALUES ($1, 'software_development', $2, 'определение', $3, $4, $5, 'approved', '0.1.0')`,
-    [id, `smoke ${nm}`, JSON.stringify({ status: 'approved', P: 'критерий' }), JSON.stringify({ P: { state: 'applicable' } }), JSON.stringify({ content_change_rate: 'medium', practice_review_policy: 'P12M' })]);
+  // Фикстуры паспорта (атомы, уровни, профиль задачи), смена и ростер создаются ВНУТРИ транзакции
+  // и откатываются: в каталоге атомов и в паспортах ничего не остаётся. Сервисы работают на этом же
+  // клиенте (ctx.client), поэтому видят непринятые данные.
+  class Rollback extends Error {}
+  try {
+    await transaction(async (client) => {
+      const ctx = { client };
+      const cq = async (sql: string, params: unknown[] = []): Promise<any[]> => (await client.query(sql, params)).rows;
+      const atoms = [['CYB.ATOM.9201', 'английский'], ['CYB.ATOM.9202', 'русский'], ['CYB.ATOM.9203', 'фиксация'], ['CYB.ATOM.9204', 'координация']];
+      for (const [id, nm] of atoms) {
+        await cq(`INSERT INTO competency_atoms (atom_id, cluster, name, definition, assessment_criteria, dimension_applicability, freshness_policy, status, version)
+                  VALUES ($1, 'software_development', $2, 'определение', $3, $4, $5, 'approved', '0.1.0')
+                  ON CONFLICT (atom_id) DO UPDATE SET status = 'approved', assessment_criteria = EXCLUDED.assessment_criteria,
+                    dimension_applicability = EXCLUDED.dimension_applicability, freshness_policy = EXCLUDED.freshness_policy`,
+        [id, `smoke ${nm}`, JSON.stringify({ status: 'approved', P: 'критерий' }), JSON.stringify({ P: { state: 'applicable' } }), JSON.stringify({ content_change_rate: 'medium', practice_review_policy: 'P12M' })]);
+      }
+      const level = async (who: string, atom: string, lvl: number): Promise<void> => {
+        await cq(`INSERT INTO person_atom_states (participant_id, atom_id, dimension, level, status) VALUES ($1, $2, 'P', $3, 'confirmed')
+                  ON CONFLICT (participant_id, atom_id, dimension) DO UPDATE SET level = EXCLUDED.level, status = 'confirmed'`, [who, atom, lvl]);
+        await cq("INSERT INTO passport_assessments (participant_id, atom_id, dimension, level, method, assessor_id, status) VALUES ($1, $2, 'P', $3, 'smoke', $4, 'active')", [who, atom, lvl, actor]);
+      };
+      const [EN, RU, REC, CO] = atoms.map((a) => a[0] as string) as [string, string, string, string];
+      const pEN = p0; const pRU = p1; const pREC = p2; const pCO = p3;
+      await level(pEN, EN, 9); await level(pEN, RU, 5);
+      await level(pRU, RU, 9); await level(pRU, EN, 5);
+      await level(pREC, REC, 7);
+      await level(pCO, EN, 9); await level(pCO, RU, 9); await level(pCO, REC, 7); await level(pCO, CO, 7);
+      const required = [
+        { atom_id: EN, role: 'executor', min: { P: 9 } }, { atom_id: RU, role: 'executor', min: { P: 5 } },
+        { atom_id: REC, role: 'executor', min: { P: 5 } }, { atom_id: CO, role: 'executor', min: { P: 5 } },
+      ];
+      await cq("INSERT INTO task_profiles (task_id, created_by, required_atoms, permit_ids, status) VALUES ($1, $2, $3::jsonb, '[]'::jsonb, 'active')", [taskId, actor, JSON.stringify(required)]);
+      const cellK = (await createWorkCell(actor, { taskId }, ctx)).id;
+      const sK = (await createShift(actor, { workCellId: cellK, startsAt: at(dayN(9), '00:00'), endsAt: at(dayN(9), '04:00'), basis: 'смоук ростера' }, ctx)).id;
+      await changeRoster(actor, sK, { expectedVersion: 1, reason: 'состав для словаря', changes: [
+        { position: 'coordinator', participantId: pCO }, { position: 'worker_1', participantId: pEN },
+        { position: 'worker_2', participantId: pRU }, { position: 'worker_3', participantId: pREC },
+      ] }, ctx);
+      const cov = await evaluateRosterAgainstTaskPlan(sK, ctx);
+      const posCov = (k: string) => cov.positions.find((p) => p.positionKey === k);
+      eq('8a. профиль задачи найден, справка только описательная', [cov.profile?.requiredAtomIds, cov.advisory, cov.rosterVersion], [[EN, RU, REC, CO], true, 2]);
+      eq('8b. координатор покрывает весь план без пробелов', posCov('coordinator')?.atoms.map((a) => a.gap), [null, null, null, null]);
+      eq('8c. «английский 9 + русский 5»: покрывает английский и русский, не покрывает фиксацию и координацию',
+        posCov('worker_1')?.atoms.map((a) => a.gap === null), [true, true, false, false]);
+      eq('8d. «русский 9 + английский 5»: по английскому ниже минимума (P: below_minimum)',
+        posCov('worker_2')?.atoms[0]?.gap?.dimensionReasons, { P: 'below_minimum' });
+      eq('8e. тот, кто только фиксирует, не покрывает остальные атомы плана (not_assessed)',
+        posCov('worker_3')?.atoms.map((a) => a.gap?.dimensionReasons ?? null), [{ P: 'not_assessed' }, { P: 'not_assessed' }, null, { P: 'not_assessed' }]);
+      eq('8f. свободные позиции: участника нет, пробелов не придумано', [posCov('worker_4')?.participantId, posCov('worker_4')?.atoms, posCov('worker_5')?.permitGap], [null, [], null]);
+      const directGap = evaluateRequiredAtom(required[0] as never, { atom_id: EN, status: 'approved', assessment_criteria: { status: 'approved', P: 'критерий' }, dimension_applicability: { P: { state: 'applicable' } }, freshness_policy: { content_change_rate: 'medium', practice_review_policy: 'P12M' } } as never,
+        new Map([['P', { dimension: 'P', level: 5, status: 'confirmed', assessedAt: new Date() }]]) as never, new Date());
+      eq('8g. результат совпадает с прямым вызовом evaluateRequiredAtom (один контракт паспорта)', posCov('worker_2')?.atoms[0]?.gap, JSON.parse(JSON.stringify(directGap)));
+      const cellL = (await createWorkCell(actor, { taskId }, ctx)).id;
+      const sL = (await createShift(actor, { workCellId: cellL, startsAt: at(dayN(10), '00:00'), endsAt: at(dayN(10), '04:00'), basis: 'смоук ростера' }, ctx)).id;
+      await cq('DELETE FROM task_profiles WHERE task_id = $1', [taskId]);
+      eq('8h. у задачи нет профиля: справка возвращает profile = null без ошибки', (await evaluateRosterAgainstTaskPlan(sL, ctx)).profile, null);
+      throw new Rollback();
+    });
+  } catch (e) {
+    if (!(e instanceof Rollback)) { throw e; }
   }
-  const level = async (who: string, atom: string, lvl: number): Promise<void> => {
-    await q("INSERT INTO person_atom_states (participant_id, atom_id, dimension, level, status) VALUES ($1, $2, 'P', $3, 'confirmed')", [who, atom, lvl]);
-    await q("INSERT INTO passport_assessments (participant_id, atom_id, dimension, level, method, assessor_id, status) VALUES ($1, $2, 'P', $3, 'smoke', $4, 'active')", [who, atom, lvl, actor]);
+  eq('8i. фикстуры паспорта откатились: в каталоге атомов и в паспортах следов нет',
+    [((await q("SELECT count(*)::int AS n FROM task_profiles WHERE task_id = $1", [taskId]))[0] as { n: number }).n,
+     ((await q("SELECT count(*)::int AS n FROM passport_assessments WHERE method = 'smoke' AND created_at >= $1", [runStartedAt]))[0] as { n: number }).n], [0, 0]);
+
+  // ── 10. Состав смены на момент времени (ТЗ §3.7, миграция 079) ──────
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const dbNow = async (): Promise<string> => ((await q('SELECT clock_timestamp() AS t'))[0].t as Date).toISOString();
+  const tBefore = await dbNow(); await sleep(15);
+  const cellT = await mkCell(); const sT = await mkShift(cellT, dayN(11), '00:00', '04:00');
+  await sleep(15); const t0 = await dbNow(); await sleep(15);
+  await changeRoster(actor, sT, { expectedVersion: 1, reason: 'v2', changes: [{ position: 'coordinator', participantId: p0 }, { position: 'worker_1', participantId: p1 }] });
+  await sleep(15); const t1 = await dbNow(); await sleep(15);
+  await changeRoster(actor, sT, { expectedVersion: 2, reason: 'v3', changes: [{ position: 'worker_1', participantId: p2 }] });
+  await sleep(15); const t2 = await dbNow(); await sleep(15);
+  await confirmRoster(p0, sT, 3);
+  await sleep(15); const t3 = await dbNow(); await sleep(15);
+  await changeRoster(actor, sT, { expectedVersion: 3, reason: 'v4', changes: [{ position: 'worker_2', participantId: p3 }] });
+  await sleep(15); const t4 = await dbNow();
+  const ids = (r: { positions: Array<{ participantId: string | null }> } | null): Array<string | null> | null => (r ? r.positions.map((p) => p.participantId) : null);
+  eq('10a. до создания смены и первой версии состава не было: null', await getRosterAt(sT, tBefore), null);
+  eq('10b. очень давний момент: null', await getRosterAt(sT, '1999-01-01T00:00:00Z'), null);
+  const at0 = await getRosterAt(sT, t0);
+  eq('10c. на момент t0 действует версия 1: все позиции пусты', [at0?.version, ids(at0)?.every((x) => x === null)], [1, true]);
+  const at1 = await getRosterAt(sT, t1);
+  eq('10d. на t1 действует версия 2: координатор p0, worker_1 p1, без подтверждения', [at1?.version, ids(at1), at1?.asOf.confirmedAtInstant], [2, [p0, p1, null, null, null, null], false]);
+  const at2 = await getRosterAt(sT, t2);
+  eq('10e. на t2 версия 3: worker_1 уже p2; подтверждение ещё не случилось', [at2?.version, at2?.positions[1]?.participantId, at2?.asOf.confirmedAtInstant], [3, p2, false]);
+  eq('10f. то же состояние версии 3 сейчас подтверждено, но «на t2» оно не было (подтверждение восстанавливается по времени)', (await getRosterVersion(sT, 3)).confirmation !== null, true);
+  const at3 = await getRosterAt(sT, t3);
+  eq('10g. на t3 версия 3 уже подтверждена', [at3?.version, at3?.asOf.confirmedAtInstant], [3, true]);
+  const at4 = await getRosterAt(sT, t4);
+  eq('10h. на t4 версия 4 (текущая), validUntil отсутствует', [at4?.version, at4?.isCurrent, at4?.asOf.validUntil], [4, true, null]);
+  eq('10i. далёкое будущее: текущая версия', (await getRosterAt(sT, '2999-01-01T00:00:00Z'))?.version, 4);
+  const hist10 = await getRosterHistory(sT);
+  eq('10j. время версий строго возрастает вместе с номерами', hist10.every((h, i) => i === 0 || new Date(h.createdAt).getTime() > new Date(hist10[i - 1]!.createdAt).getTime()), true);
+  eq('10k. validUntil версии 2 равен времени создания версии 3', [at1?.asOf.validUntil, at1?.asOf.validFrom === hist10[1]?.createdAt], [hist10[2]?.createdAt, true]);
+  const v3Time = new Date(hist10[2]!.createdAt).getTime();
+  eq('10l. вокруг момента создания версии 3: за 5 мс до неё действует версия 2, через 5 мс версия 3',
+    [(await getRosterAt(sT, new Date(v3Time - 5).toISOString()))?.version, (await getRosterAt(sT, new Date(v3Time + 5).toISOString()))?.version], [2, 3]);
+  await expectClass('10m. момент без смещения отвергнут (ValidationError)', getRosterAt(sT, '2098-05-01T00:00:00'), ValidationError);
+  await expectClass('10n. неизвестная смена: NotFound', getRosterAt('00000000-0000-4000-8000-000000000000', t1), NotFoundError);
+
+  const asg = async (pid: string, at?: string): Promise<unknown> => {
+    const a = await getParticipantAssignment(sT, pid, at);
+    return a ? [a.positionKey, a.rosterVersion, a.rosterConfirmed] : null;
   };
-  const [EN, RU, REC, CO] = atoms.map((a) => a[0] as string) as [string, string, string, string];
-  const pEN = p0; const pRU = p1; const pREC = p2; const pCO = p3;
-  await level(pEN, EN, 9); await level(pEN, RU, 5);
-  await level(pRU, RU, 9); await level(pRU, EN, 5);
-  await level(pREC, REC, 7);
-  await level(pCO, EN, 9); await level(pCO, RU, 9); await level(pCO, REC, 7); await level(pCO, CO, 7);
-  const required = [
-    { atom_id: EN, role: 'executor', min: { P: 9 } }, { atom_id: RU, role: 'executor', min: { P: 5 } },
-    { atom_id: REC, role: 'executor', min: { P: 5 } }, { atom_id: CO, role: 'executor', min: { P: 5 } },
-  ];
-  await q("INSERT INTO task_profiles (task_id, created_by, required_atoms, permit_ids, status) VALUES ($1, $2, $3::jsonb, '[]'::jsonb, 'active')", [taskId, actor, JSON.stringify(required)]);
-  const cellK = await mkCell(); const sK = await mkShift(cellK, dayN(9), '00:00', '04:00');
-  await changeRoster(actor, sK, { expectedVersion: 1, reason: 'состав для словаря', changes: [
-    { position: 'coordinator', participantId: pCO }, { position: 'worker_1', participantId: pEN },
-    { position: 'worker_2', participantId: pRU }, { position: 'worker_3', participantId: pREC },
-  ] });
-  const cov = await evaluateRosterAgainstTaskPlan(sK);
-  const posCov = (k: string) => cov.positions.find((p) => p.positionKey === k);
-  eq('8a. профиль задачи найден, справка только описательная', [cov.profile?.requiredAtomIds, cov.advisory, cov.rosterVersion], [[EN, RU, REC, CO], true, 2]);
-  eq('8b. координатор покрывает весь план без пробелов', posCov('coordinator')?.atoms.map((a) => a.gap), [null, null, null, null]);
-  eq('8c. «английский 9 + русский 5»: покрывает английский и русский, не покрывает фиксацию и координацию',
-    posCov('worker_1')?.atoms.map((a) => a.gap === null), [true, true, false, false]);
-  eq('8d. «русский 9 + английский 5»: по английскому ниже минимума (P: below_minimum)',
-    posCov('worker_2')?.atoms[0]?.gap?.dimensionReasons, { P: 'below_minimum' });
-  eq('8e. тот, кто только фиксирует, не покрывает остальные атомы плана (not_assessed)',
-    posCov('worker_3')?.atoms.map((a) => a.gap?.dimensionReasons ?? null), [{ P: 'not_assessed' }, { P: 'not_assessed' }, null, { P: 'not_assessed' }]);
-  eq('8f. свободные позиции: участника нет, пробелов не придумано', [posCov('worker_4')?.participantId, posCov('worker_4')?.atoms, posCov('worker_5')?.permitGap], [null, [], null]);
-  const direct = await q('SELECT status FROM competency_atoms WHERE atom_id = $1', [EN]);
-  const directGap = evaluateRequiredAtom(required[0] as never, { atom_id: EN, status: direct[0].status, assessment_criteria: { status: 'approved', P: 'критерий' }, dimension_applicability: { P: { state: 'applicable' } }, freshness_policy: { content_change_rate: 'medium', practice_review_policy: 'P12M' } } as never,
-    new Map([['P', { dimension: 'P', level: 5, status: 'confirmed', assessedAt: new Date() }]]) as never, new Date());
-  eq('8g. результат совпадает с прямым вызовом evaluateRequiredAtom (один контракт паспорта)', posCov('worker_2')?.atoms[0]?.gap, JSON.parse(JSON.stringify(directGap)));
-  const cellL = await mkCell(); const sL = await mkShift(cellL, dayN(10), '00:00', '04:00');
-  await q('DELETE FROM task_profiles WHERE task_id = $1', [taskId]);
-  eq('8h. у задачи нет профиля: справка возвращает profile = null без ошибки', (await evaluateRosterAgainstTaskPlan(sL)).profile, null);
+  eq('10o. назначение на момент: p1 на t1 стоял на worker_1 (версия 2)', await asg(p1, t1), ['worker_1', 2, false]);
+  eq('10p. p1 на t2 уже не в ростере: null', await asg(p1, t2), null);
+  eq('10q. p2 на t2 на worker_1 без подтверждения, на t3 с подтверждением', [await asg(p2, t2), await asg(p2, t3)], [['worker_1', 3, false], ['worker_1', 3, true]]);
+  eq('10r. без указания момента берётся текущий состав: p3 на worker_2 (версия 4)', await asg(p3), ['worker_2', 4, false]);
+  eq('10s. человек, которого в смене не было, не найден', await asg(p13), null);
+  const asgFull = await getParticipantAssignment(sT, p0, t4);
+  eq('10t. назначение несёт смену: интервал, ячейку и статус', [asgFull?.workCellId === cellT, asgFull?.shiftStartsAt, asgFull?.shiftStatus], [true, at(dayN(11), '00:00').replace('Z', '.000Z'), 'planned']);
+
+  // текущие назначения участника (окна, отменённые смены, снятые участники)
+  const cellU = await mkCell(); const cellV = await mkCell(); const cellW = await mkCell(); const cellX = await mkCell();
+  const sU = await mkShift(cellU, dayN(12), '00:00', '04:00');
+  const sV = await mkShift(cellV, dayN(13), '00:00', '04:00');
+  const sW = await mkShift(cellW, dayN(13), '10:00', '14:00');
+  const sX = await mkShift(cellX, dayN(14), '00:00', '04:00');
+  await changeRoster(actor, sU, { expectedVersion: 1, reason: 'u', changes: [{ position: 'worker_1', participantId: p13 }] });
+  await changeRoster(actor, sV, { expectedVersion: 1, reason: 'v', changes: [{ position: 'worker_1', participantId: p13 }] });
+  await cancelShift(actor, sV, 'смена отменена');
+  await changeRoster(actor, sW, { expectedVersion: 1, reason: 'w', changes: [{ position: 'worker_1', participantId: p13 }] });
+  await changeRoster(actor, sW, { expectedVersion: 2, reason: 'снимаем', changes: [{ position: 'worker_1', participantId: null, vacancyReason: 'ушёл' }] });
+  await changeRoster(actor, sX, { expectedVersion: 1, reason: 'x', changes: [{ position: 'coordinator', participantId: p12 }, { position: 'worker_2', participantId: p13 }] });
+  await confirmRoster(p12, sX, 2);
+  const win = { from: at(dayN(12), '00:00'), to: at(dayN(15), '00:00') };
+  const shiftsOf = (l: Array<{ shiftId: string }>): string[] => l.map((a) => a.shiftId);
+  const list = await listParticipantAssignments(p13, win);
+  eq('10u. текущие назначения в окне: только действующие, по возрастанию начала (отменённая и снятая не показаны)', shiftsOf(list), [sU, sX]);
+  eq('10v. позиция, версия и подтверждение у каждого назначения', list.map((a) => [a.positionKey, a.rosterVersion, a.rosterConfirmed]), [['worker_1', 2, false], ['worker_2', 2, true]]);
+  eq('10w. includeCancelled показывает отменённую смену', shiftsOf(await listParticipantAssignments(p13, { ...win, includeCancelled: true })), [sU, sV, sX]);
+  eq('10x. окно сужает выбор: после конца первой смены остаётся одна', shiftsOf(await listParticipantAssignments(p13, { from: at(dayN(12), '05:00'), to: win.to })), [sX]);
+  eq('10y. окно с границей ровно в начале смены не включает её ([from, to))', shiftsOf(await listParticipantAssignments(p13, { from: at(dayN(11), '00:00'), to: at(dayN(12), '00:00') })), []);
+  await expectClass('10z. неизвестный участник: NotFound', listParticipantAssignments('00000000-0000-4000-8000-000000000000', win), NotFoundError);
+
+  // время версии назначает БД: явно переданное прошлое значение не может нарушить порядок
+  const lastBefore = (await q('SELECT max(created_at) AS t FROM roster_versions WHERE shift_id = $1', [sT]))[0].t as Date;
+  const rawVersion = await transaction(async (c) => {
+    const v = (await c.query(
+      `INSERT INTO roster_versions (shift_id, version, created_by, reason, created_at)
+       VALUES ($1, 5, $2, 'сырая вставка с прошлым временем', '2000-01-01T00:00:00Z') RETURNING id, created_at`, [sT, actor])).rows[0] as { id: string; created_at: Date };
+    for (const k of ['coordinator', 'worker_1', 'worker_2', 'worker_3', 'worker_4', 'worker_5']) {
+      await c.query('INSERT INTO roster_positions (roster_version_id, position_key) VALUES ($1, $2)', [v.id, k]);
+    }
+    return v.created_at;
+  });
+  eq('10aa. БД назначает время версии: переданное «в прошлом» значение не принято, время строго позже предыдущей версии', rawVersion.getTime() > lastBefore.getTime(), true);
 
   // ── 9. Прежняя модель не затронута ───────────────────────────────────
   eq('9. прежние cells, cell_members и participants.cell_id не изменились', await counts(), legacyBefore);
