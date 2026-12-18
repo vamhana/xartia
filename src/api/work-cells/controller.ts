@@ -31,6 +31,7 @@ import {
   getShiftHistory,
   getWorkCell,
   listShifts,
+  listWorkCells,
   rescheduleShift,
 } from '../../core/work-cells/service.js';
 import { mustGetLimit } from '../../security/rate-limit.js';
@@ -39,7 +40,9 @@ import { rateLimit } from '../middleware/rate-limit.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validation.js';
 
 import {
+  isWorkCellAdmin,
   participantShiftIds,
+  participantWorkCellIds,
   requireAdmin,
   requireRosterChange,
   requireShiftRead,
@@ -53,6 +56,7 @@ import {
   idParams,
   rescheduleShiftBody,
   rosterChangeBody,
+  taskQuery,
   versionParams,
   windowQuery,
 } from './schemas.js';
@@ -73,6 +77,18 @@ function windowOptions(q: Window): { from?: string; to?: string; includeCancelle
 
 export async function registerWorkCellsRoutes(app: FastifyInstance): Promise<void> {
   // ── Чтение ────────────────────────────────────────────────────────────────
+
+  // Список ячеек задачи: архитектор и совет видят все, остальные только те, где стояли в ростере смены.
+  app.get('/work-cells', { preHandler: [authMiddleware, validateQuery(taskQuery)] }, async (req, reply) => {
+    const q = req.query as z.infer<typeof taskQuery>;
+    const me = getAuthContext(req).participantId;
+    let cells = await listWorkCells(q.task_id);
+    if (!(await isWorkCellAdmin(me))) {
+      const mine = await participantWorkCellIds(me, q.task_id);
+      cells = cells.filter((c) => mine.has(c.id));
+    }
+    reply.send({ data: cells, audit_id: req.auditId });
+  });
 
   app.get('/work-cells/:id', { preHandler: [authMiddleware, validateParams(idParams)] }, async (req, reply) => {
     const p = req.params as Id;

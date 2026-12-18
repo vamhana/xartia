@@ -72,6 +72,20 @@ export async function participantShiftIds(participantId: string, workCellId: str
   return new Set(rows.map((r) => r.shift_id));
 }
 
+/** Идентификаторы ячеек задачи, в ростере смен которых (в любой версии) стоял участник. */
+export async function participantWorkCellIds(participantId: string, taskId: string): Promise<Set<string>> {
+  const rows = await query<{ work_cell_id: string }>(
+    `SELECT DISTINCT s.work_cell_id
+       FROM roster_positions p
+       JOIN roster_versions v ON v.id = p.roster_version_id
+       JOIN shifts s ON s.id = v.shift_id
+       JOIN work_cells w ON w.id = s.work_cell_id
+      WHERE w.task_id = $1 AND p.participant_id = $2`,
+    [taskId, participantId],
+  );
+  return new Set(rows.map((r) => r.work_cell_id));
+}
+
 /** Чтение рабочей ячейки: архитектор, совет или участник, занимавший позицию в любой её смене. */
 export async function requireWorkCellRead(req: FastifyRequest, workCellId: string): Promise<{ admin: boolean }> {
   const auth = getAuthContext(req);

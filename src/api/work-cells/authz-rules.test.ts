@@ -10,6 +10,7 @@ import {
   createWorkCellBody,
   rescheduleShiftBody,
   rosterChangeBody,
+  taskQuery,
   versionParams,
   windowQuery,
 } from './schemas.js';
@@ -77,6 +78,11 @@ describe('схемы входа', () => {
     expect(rosterChangeBody.safeParse({ ...ok, changes: [] }).success).toBe(false);
     expect(rosterChangeBody.safeParse({ ...ok, changes: [{ position: 'worker_6', participant_id: U1 }] }).success).toBe(false);
     expect(rosterChangeBody.safeParse({ ...ok, changes: [{ position: 'worker_1' }] }).success).toBe(false);
+  });
+  it('список ячеек: task_id обязателен и должен быть UUID', () => {
+    expect(taskQuery.safeParse({ task_id: U1 }).success).toBe(true);
+    expect(taskQuery.safeParse({}).success).toBe(false);
+    expect(taskQuery.safeParse({ task_id: 'x' }).success).toBe(false);
   });
   it('номер версии и окно запроса', () => {
     expect(versionParams.safeParse({ id: U1, n: '3' }).success).toBe(true);
