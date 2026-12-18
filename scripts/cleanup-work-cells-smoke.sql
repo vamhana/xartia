@@ -7,7 +7,7 @@
 -- их можно убрать одним запуском ЭТОГО файла.
 --
 -- Требования: запуск ПОД СУПЕРПОЛЬЗОВАТЕЛЕМ (файл сам откажется иначе). Удаляются только строки
--- с маркерами смоуков: задачи с описанием 'smoke-work-cells' / 'smoke-roster' и всё, что на них
+-- с маркерами смоуков: задачи с описанием 'smoke-work-cells' / 'smoke-roster' / 'smoke-wcapi' и всё, что на них
 -- опирается, участники с именем 'smoke-roster-%', фикстурные атомы CYB.ATOM.92xx. Если на
 -- участников смоука ссылаются строки вне маркированных смен, файл останавливается, ничего не удалив.
 --
@@ -28,7 +28,7 @@ $$;
 
 SET LOCAL session_replication_role = 'replica';
 
-CREATE TEMP TABLE _smk_tasks   ON COMMIT DROP AS SELECT id FROM tasks WHERE description IN ('smoke-work-cells', 'smoke-roster');
+CREATE TEMP TABLE _smk_tasks   ON COMMIT DROP AS SELECT id FROM tasks WHERE description IN ('smoke-work-cells', 'smoke-roster', 'smoke-wcapi');
 CREATE TEMP TABLE _smk_cells   ON COMMIT DROP AS SELECT id FROM work_cells WHERE task_id IN (SELECT id FROM _smk_tasks);
 CREATE TEMP TABLE _smk_shifts  ON COMMIT DROP AS SELECT id FROM shifts WHERE work_cell_id IN (SELECT id FROM _smk_cells);
 CREATE TEMP TABLE _smk_vers    ON COMMIT DROP AS SELECT id FROM roster_versions WHERE shift_id IN (SELECT id FROM _smk_shifts);
