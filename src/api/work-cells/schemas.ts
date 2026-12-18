@@ -17,6 +17,7 @@ export const windowQuery = z.object({
   to: instant.optional(),
   include_cancelled: bool.optional(),
 });
+export const taskQuery = z.object({ task_id: uuidSchema });
 export const atQuery = z.object({ at: instant });
 
 export const createWorkCellBody = z.object({ task_id: uuidSchema }).strict();

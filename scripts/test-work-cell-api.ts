@@ -306,6 +306,19 @@ async function scenario(archPhone: string, archPassword: string): Promise<void> 
   expectStatus('9b. участник смены A не ставится в пересекающуюся смену 409',
     await api(archToken, 'POST', `/shifts/${sOverlap.data.id}/roster/changes`, { expected_version: 1, reason: 'x', changes: [{ position: 'worker_1', participant_id: P['w2']!.id }] }), 409);
 
+  // ── 9c. Список ячеек задачи ──────────────────────────────────────────
+  const listAdmin = await api(archToken, 'GET', `/work-cells?task_id=${taskId}`);
+  eq('9c-1. архитектор видит обе ячейки задачи по порядку создания', [listAdmin.status, listAdmin.data.data?.map((c: Json) => c.id)], [200, [cell, cell2]]);
+  const listMember = await api(tok['w2']!, 'GET', `/work-cells?task_id=${taskId}`);
+  eq('9c-2. участник видит только ячейку, где стоял в ростере', [listMember.status, listMember.data.data?.map((c: Json) => c.id)], [200, [cell]]);
+  const listOutsider = await api(tok['outsider']!, 'GET', `/work-cells?task_id=${taskId}`);
+  eq('9c-3. посторонний получает пустой список', [listOutsider.status, listOutsider.data.data], [200, []]);
+  expectStatus('9c-4. без токена 401', await api(null, 'GET', `/work-cells?task_id=${taskId}`), 401);
+  expectStatus('9c-5. без task_id 422', await api(archToken, 'GET', '/work-cells'), 422);
+  expectStatus('9c-6. task_id не UUID 422', await api(archToken, 'GET', '/work-cells?task_id=zzz'), 422);
+  const listNone = await api(archToken, 'GET', `/work-cells?task_id=${newUUID()}`);
+  eq('9c-7. у неизвестной задачи пустой список', [listNone.status, listNone.data.data], [200, []]);
+
   // ── 10. Личные назначения ────────────────────────────────────────────
   const win = `from=${encodeURIComponent(at(dayN(-1), '00:00'))}&to=${encodeURIComponent(at(dayN(3), '00:00'))}`;
   const as1 = await api(tok['coord2']!, 'GET', `/me/assignments?${win}`);

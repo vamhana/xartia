@@ -152,6 +152,16 @@ export async function getWorkCell(workCellId: string, ctx?: WorkCellCtx): Promis
   return toWorkCell(rows[0] as WorkCellRow);
 }
 
+/** Рабочие ячейки задачи от старой к новой. Только чтение; прав не проверяет (это слой API). */
+export async function listWorkCells(taskId: string, ctx?: WorkCellCtx): Promise<WorkCell[]> {
+  const id = requireUuid(taskId, 'taskId');
+  const rows = await runner(ctx?.client)<WorkCellRow>(
+    'SELECT * FROM work_cells WHERE task_id = $1 ORDER BY created_at, id',
+    [id],
+  );
+  return rows.map(toWorkCell);
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // Смены
 // ─────────────────────────────────────────────────────────────────────
