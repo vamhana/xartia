@@ -44,6 +44,9 @@ const JusticePage = lazy(() => import('./pages/Justice').then((m) => ({ default:
 const LearningPage = lazy(() => import('./pages/Learning').then((m) => ({ default: m.LearningPage })));
 const MapDemoPage = lazy(() => import('./pages/_MapDemo').then((m) => ({ default: m.MapDemoPage })));
 const NaryadPage = lazy(() => import('./pages/Naryad').then((m) => ({ default: m.NaryadPage })));
+const MyShiftsPage = lazy(() => import('./pages/MyShifts').then((m) => ({ default: m.MyShiftsPage })));
+const ShiftPage = lazy(() => import('./pages/ShiftPage').then((m) => ({ default: m.ShiftPage })));
+const WorkCellsPage = lazy(() => import('./pages/WorkCellsPage').then((m) => ({ default: m.WorkCellsPage })));
 const OtcPage = lazy(() => import('./pages/Otc').then((m) => ({ default: m.OtcPage })));
 const PlanetaryPage = lazy(() => import('./pages/Planetary').then((m) => ({ default: m.PlanetaryPage })));
 const PlanTreePage = lazy(() => import('./pages/PlanTree').then((m) => ({ default: m.PlanTreePage })));
@@ -331,6 +334,9 @@ export function App(): ReactElement {
               }
             />
             <Route path="/cells/map" element={<RequireAuth><Layout><CellsMapPage /></Layout></RequireAuth>} />
+            <Route path="/work-cells/mine" element={<RequireAuth><Layout><MyShiftsPage /></Layout></RequireAuth>} />
+            <Route path="/work-cells" element={<RequireAuth><Layout><WorkCellsPage /></Layout></RequireAuth>} />
+            <Route path="/shifts/:id" element={<RequireAuth><Layout><ShiftPage /></Layout></RequireAuth>} />
             <Route path="/proposals" element={<RequireAuth><Layout><ProposalsPage /></Layout></RequireAuth>} />
             <Route
               path="/archive"

@@ -40,6 +40,8 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/balance',            icon: '⚖️', label: 'Балансировка' },
   { path: '/cells',              icon: '🏢', label: 'Ячейки' },
   { path: '/cells/map',          icon: '🗺️', label: 'Карта ячеек' },
+  { path: '/work-cells/mine',    icon: '🕐', label: 'Мои смены' },
+  { path: '/work-cells',         icon: '🧩', label: 'Рабочие ячейки', requiresRole: COUNCIL_ROLES },
   { path: '/proposals',          icon: '📜', label: 'Предложения' },
   { path: '/naryad',             icon: '📋', label: 'Наряд' },
   { path: '/councils',           icon: '🏛', label: 'Советы' },
