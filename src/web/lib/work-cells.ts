@@ -127,20 +127,42 @@ export function intervalText(startsAt: string, endsAt: string): string {
   return `${formatUtc(startsAt)} — ${formatUtc(endsAt)}`;
 }
 
-/** Значение поля datetime-local («YYYY-MM-DDTHH:mm», читается как UTC) в ISO с явным «Z»; иначе null. */
-export function utcInputToIso(value: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
-  if (!m) { return null; }
-  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00Z`;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 16) !== value.trim()) { return null; }
-  return iso;
+/** Номер слота суток UTC: 1 = 00:00–04:00, 2 = 06:00–10:00, 3 = 12:00–16:00, 4 = 18:00–22:00. */
+export const SLOT_NUMBERS = [1, 2, 3, 4] as const;
+export type SlotNumber = (typeof SLOT_NUMBERS)[number];
+const SLOT_START_HOURS = [0, 6, 12, 18] as const;
+/** Длительность слота, часы (зеркало ограничения БД `shifts_slot_grid`). */
+export const SLOT_HOURS = 4;
+const HOUR_MS = 3_600_000;
+
+/** «Слот 2 · 06:00–10:00 UTC». */
+export function slotLabel(slot: SlotNumber): string {
+  const start = SLOT_START_HOURS[slot - 1] ?? 0;
+  return `Слот ${slot} · ${pad(start)}:00–${pad(start + SLOT_HOURS)}:00 UTC`;
 }
 
-/** Обратное преобразование: ISO в значение поля datetime-local по UTC. */
-export function isoToUtcInput(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 16);
+/** Интервал слота выбранных суток UTC (`date` в виде YYYY-MM-DD) в ISO с «Z»; null, если даты не существует. */
+export function slotToInterval(date: string, slot: SlotNumber): { startsAt: string; endsAt: string } | null {
+  const hour = SLOT_START_HOURS[slot - 1];
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
+  if (hour === undefined || Number.isNaN(base) || new Date(base).toISOString().slice(0, 10) !== date) { return null; }
+  const start = base + hour * HOUR_MS;
+  return { startsAt: new Date(start).toISOString(), endsAt: new Date(start + SLOT_HOURS * HOUR_MS).toISOString() };
+}
+
+/** Сутки и слот интервала смены; null для интервала вне сетки (старые данные). */
+export function intervalToSlot(startsAt: string, endsAt: string): { date: string; slot: SlotNumber } | null {
+  const s = Date.parse(startsAt);
+  const e = Date.parse(endsAt);
+  if (Number.isNaN(s) || Number.isNaN(e) || s % HOUR_MS !== 0 || e - s !== SLOT_HOURS * HOUR_MS) { return null; }
+  const index = (SLOT_START_HOURS as readonly number[]).indexOf(new Date(s).getUTCHours());
+  return index < 0 ? null : { date: new Date(s).toISOString().slice(0, 10), slot: SLOT_NUMBERS[index] as SlotNumber };
+}
+
+/** «2098-04-01 · Слот 2 · 06:00–10:00 UTC»; для интервала вне сетки полный интервал. */
+export function shiftText(startsAt: string, endsAt: string): string {
+  const slot = intervalToSlot(startsAt, endsAt);
+  return slot ? `${slot.date} · ${slotLabel(slot.slot)}` : intervalText(startsAt, endsAt);
 }
 
 export function coordinatorOf(roster: Pick<RosterVersion, 'positions'>): string | null {

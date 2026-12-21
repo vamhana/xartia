@@ -209,12 +209,12 @@ async function scenario(): Promise<void> {
   // ── 5. Конфликты по времени между сменами ────────────────────────────
   const cellA = await mkCell(); const cellB = await mkCell(); const cellC = await mkCell();
   const sA = await mkShift(cellA, dayN(2), '00:00', '04:00');
-  const sB = await mkShift(cellB, dayN(2), '02:00', '06:00');
-  const sC = await mkShift(cellC, dayN(2), '04:00', '08:00');
+  const sB = await mkShift(cellB, dayN(2), '00:00', '04:00');
+  const sC = await mkShift(cellC, dayN(2), '06:00', '10:00');
   await changeRoster(actor, sA, { expectedVersion: 1, reason: 'a', changes: [{ position: 'worker_1', participantId: p6 }] });
   await expectConflict('5a. участник из смены A в пересекающейся смене B (другая ячейка): roster_time_conflict', changeRoster(actor, sB, { expectedVersion: 1, reason: 'b', changes: [{ position: 'worker_1', participantId: p6 }] }), 'roster_time_conflict');
   const okC = await changeRoster(actor, sC, { expectedVersion: 1, reason: 'c', changes: [{ position: 'worker_1', participantId: p6 }] });
-  eq('5b. смежная смена [04:00,08:00) после [00:00,04:00) не конфликтует', okC.positions[1]?.participantId, p6);
+  eq('5b. соседний слот [06:00,10:00) после [00:00,04:00) не конфликтует (между слотами два часа)', okC.positions[1]?.participantId, p6);
   await changeRoster(actor, sA, { expectedVersion: 2, reason: 'добавили p5', changes: [{ position: 'worker_2', participantId: p5 }] });
   await changeRoster(actor, sA, { expectedVersion: 3, reason: 'сняли p5', changes: [{ position: 'worker_2', participantId: null, vacancyReason: 'перевод' }] });
   const okB = await changeRoster(actor, sB, { expectedVersion: 1, reason: 'b', changes: [{ position: 'worker_1', participantId: p5 }] });
@@ -223,7 +223,7 @@ async function scenario(): Promise<void> {
 
   const cellD = await mkCell(); const cellE = await mkCell();
   const sD = await mkShift(cellD, dayN(3), '00:00', '04:00');
-  const sE = await mkShift(cellE, dayN(3), '01:00', '03:00');
+  const sE = await mkShift(cellE, dayN(3), '00:00', '04:00');
   await changeRoster(actor, sD, { expectedVersion: 1, reason: 'd', changes: [{ position: 'worker_1', participantId: p7 }] });
   await cancelShift(actor, sD, 'смена отменена');
   const okE = await changeRoster(actor, sE, { expectedVersion: 1, reason: 'e', changes: [{ position: 'worker_1', participantId: p7 }] });
@@ -234,19 +234,19 @@ async function scenario(): Promise<void> {
   // перенос смены не должен создавать конфликт у участников её ростера
   const cellF = await mkCell(); const cellG = await mkCell();
   const sF = await mkShift(cellF, dayN(4), '00:00', '04:00');
-  const sG = await mkShift(cellG, dayN(4), '10:00', '14:00');
+  const sG = await mkShift(cellG, dayN(4), '12:00', '16:00');
   await changeRoster(actor, sF, { expectedVersion: 1, reason: 'f', changes: [{ position: 'worker_1', participantId: p8 }] });
   await changeRoster(actor, sG, { expectedVersion: 1, reason: 'g', changes: [{ position: 'worker_1', participantId: p8 }] });
-  await expectConflict('5h. перенос смены в пересечение с другой сменой участника отвергнут: roster_time_conflict', rescheduleShift(actor, sG, { startsAt: at(dayN(4), '02:00'), endsAt: at(dayN(4), '06:00'), reason: 'перенос' }), 'roster_time_conflict');
+  await expectConflict('5h. перенос смены в пересечение с другой сменой участника отвергнут: roster_time_conflict', rescheduleShift(actor, sG, { startsAt: at(dayN(4), '00:00'), endsAt: at(dayN(4), '04:00'), reason: 'перенос в слот другой смены участника' }), 'roster_time_conflict');
   const sGnow = await q('SELECT starts_at FROM shifts WHERE id = $1', [sG]);
-  eq('5i. после отклонённого переноса смена не изменилась', (sGnow[0].starts_at as Date).toISOString(), at(dayN(4), '10:00').replace('Z', '.000Z'));
-  const moved = await rescheduleShift(actor, sG, { startsAt: at(dayN(4), '05:00'), endsAt: at(dayN(4), '09:00'), reason: 'безопасный перенос' });
-  eq('5j. перенос без пересечения проходит', moved.startsAt, at(dayN(4), '05:00').replace('Z', '.000Z'));
+  eq('5i. после отклонённого переноса смена не изменилась', (sGnow[0].starts_at as Date).toISOString(), at(dayN(4), '12:00').replace('Z', '.000Z'));
+  const moved = await rescheduleShift(actor, sG, { startsAt: at(dayN(4), '06:00'), endsAt: at(dayN(4), '10:00'), reason: 'безопасный перенос' });
+  eq('5j. перенос в свободный слот проходит', moved.startsAt, at(dayN(4), '06:00').replace('Z', '.000Z'));
 
   // ── 6. Конкурентность ────────────────────────────────────────────────
   const cells6 = await Promise.all(Array.from({ length: 6 }, () => mkCell()));
   const shifts6 = [];
-  for (const c of cells6) { shifts6.push(await mkShift(c, dayN(5), '02:00', '03:00')); }
+  for (const c of cells6) { shifts6.push(await mkShift(c, dayN(5), '00:00', '04:00')); }
   const race = await Promise.allSettled(shifts6.map((s, i) => changeRoster(actor, s, { expectedVersion: 1, reason: `гонка ${i}`, changes: [{ position: 'worker_1', participantId: p9 }] })));
   eq('6a. один участник одновременно в 6 пересекающихся сменах: ровно 1 успех, 5 roster_time_conflict',
     [race.filter((r) => r.status === 'fulfilled').length, race.filter((r) => reasonOf(r) === 'roster_time_conflict').length], [1, 5]);
@@ -433,7 +433,7 @@ async function scenario(): Promise<void> {
   const cellU = await mkCell(); const cellV = await mkCell(); const cellW = await mkCell(); const cellX = await mkCell();
   const sU = await mkShift(cellU, dayN(12), '00:00', '04:00');
   const sV = await mkShift(cellV, dayN(13), '00:00', '04:00');
-  const sW = await mkShift(cellW, dayN(13), '10:00', '14:00');
+  const sW = await mkShift(cellW, dayN(13), '12:00', '16:00');
   const sX = await mkShift(cellX, dayN(14), '00:00', '04:00');
   await changeRoster(actor, sU, { expectedVersion: 1, reason: 'u', changes: [{ position: 'worker_1', participantId: p13 }] });
   await changeRoster(actor, sV, { expectedVersion: 1, reason: 'v', changes: [{ position: 'worker_1', participantId: p13 }] });
