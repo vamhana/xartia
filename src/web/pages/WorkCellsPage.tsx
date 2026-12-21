@@ -13,14 +13,14 @@ import { Card } from '../components/ui/Card';
 import { Spinner } from '../components/ui/Spinner';
 import { s } from '../components/work-cells/styles';
 import { useApiQuery } from '../hooks/useApi';
-import { errorText, formatUtc, intervalText, utcInputToIso, type Shift, type WorkCell } from '../lib/work-cells';
+import { errorText, formatUtc, shiftText, slotLabel, slotToInterval, SLOT_NUMBERS, type Shift, type SlotNumber, type WorkCell } from '../lib/work-cells';
 import { useUser } from '../store';
 import type { Task } from '../types';
 
 function CellCard({ cell }: { cell: WorkCell }): ReactElement {
   const qc = useQueryClient();
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  const [date, setDate] = useState('');
+  const [slot, setSlot] = useState<SlotNumber>(1);
   const [basis, setBasis] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -35,18 +35,17 @@ function CellCard({ cell }: { cell: WorkCell }): ReactElement {
       setErr(null);
       setMsg('Смена добавлена');
       setTimeout(() => setMsg(null), 2500);
-      setStart(''); setEnd(''); setBasis('');
+      setDate(''); setBasis('');
       void qc.invalidateQueries({ queryKey: ['work-cell', cell.id] });
     },
     onError: (e) => { setMsg(null); setErr(errorText(e)); },
   });
 
   function submit(): void {
-    const starts = utcInputToIso(start);
-    const ends = utcInputToIso(end);
-    if (!starts || !ends) { setMsg(null); setErr('Укажите начало и конец смены (время UTC)'); return; }
+    const target = slotToInterval(date, slot);
+    if (!target) { setMsg(null); setErr('Выберите дату и слот смены (время UTC)'); return; }
     if (basis.trim() === '') { setMsg(null); setErr('Укажите основание смены'); return; }
-    add.mutate({ starts_at: starts, ends_at: ends, basis: basis.trim() });
+    add.mutate({ starts_at: target.startsAt, ends_at: target.endsAt, basis: basis.trim() });
   }
 
   const shifts = shiftsQ.data?.data ?? [];
@@ -59,7 +58,7 @@ function CellCard({ cell }: { cell: WorkCell }): ReactElement {
           {shifts.map((sh) => (
             <div key={sh.id} style={{ ...s.row, opacity: sh.status === 'cancelled' ? 0.6 : 1 }}>
               <div style={s.grow}>
-                <Link to={`/shifts/${sh.id}`} style={s.link}>{intervalText(sh.startsAt, sh.endsAt)}</Link>
+                <Link to={`/shifts/${sh.id}`} style={s.link}>{shiftText(sh.startsAt, sh.endsAt)}</Link>
                 <div style={s.muted}>{sh.basis}</div>
               </div>
               {sh.status === 'cancelled' ? <Badge tone="danger">Отменена</Badge> : <Badge tone="info">Запланирована</Badge>}
@@ -68,11 +67,13 @@ function CellCard({ cell }: { cell: WorkCell }): ReactElement {
         </div>
       )}
       <div style={{ ...s.controls, marginTop: 12 }}>
-        <label style={s.label}>Начало (UTC)
-          <input style={s.input} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+        <label style={s.label}>Дата (UTC)
+          <input style={s.input} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
-        <label style={s.label}>Конец (UTC)
-          <input style={s.input} type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+        <label style={s.label}>Слот
+          <select style={s.input} value={slot} onChange={(e) => setSlot(Number(e.target.value) as SlotNumber)}>
+            {SLOT_NUMBERS.map((n) => <option key={n} value={n}>{slotLabel(n)}</option>)}
+          </select>
         </label>
         <label style={{ ...s.label, flex: 1, minWidth: 200 }}>Основание
           <input style={s.input} value={basis} onChange={(e) => setBasis(e.target.value)} placeholder="зачем нужна смена" />

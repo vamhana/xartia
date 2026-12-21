@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ConflictError, ValidationError } from '../errors.js';
 
 import {
+  assertOnSlotGrid,
   intervalsOverlap,
   MAX_SHIFTS_PER_UTC_DAY,
   mapShiftDbError,
@@ -13,6 +14,10 @@ import {
   parseShiftInterval,
   requireText,
   requireUuid,
+  SHIFT_SLOT_HOURS,
+  SHIFT_SLOT_START_HOURS_UTC,
+  slotInterval,
+  slotOf,
   utcDayOf,
 } from './shift-rules.js';
 
@@ -83,12 +88,89 @@ describe('parseShiftInterval', () => {
 
   it('compares absolute instants, not wall-clock text (same moment, different offsets)', () => {
     expect(() => parseShiftInterval('2026-12-01T04:00:00+02:00', '2026-12-01T02:00:00Z')).toThrowError(ValidationError);
-    expect(() => parseShiftInterval('2026-12-01T00:00:00Z', '2026-12-01T05:00:00+02:00')).not.toThrow();
+    expect(() => parseShiftInterval('2026-12-01T00:00:00Z', '2026-12-01T06:00:00+02:00')).not.toThrow();
   });
 
-  it('allows a shift that crosses midnight and does not cap the duration', () => {
-    expect(() => parseShiftInterval('2026-12-01T22:00:00Z', '2026-12-02T02:00:00Z')).not.toThrow();
-    expect(() => parseShiftInterval('2026-12-01T00:00:00Z', '2026-12-30T00:00:00Z')).not.toThrow();
+  it('accepts each of the four UTC slots, also when written with another offset', () => {
+    for (const [s, e] of [
+      ['00:00', '04:00'], ['06:00', '10:00'], ['12:00', '16:00'], ['18:00', '22:00'],
+    ] as const) {
+      expect(() => parseShiftInterval(`2026-12-01T${s}:00Z`, `2026-12-01T${e}:00Z`)).not.toThrow();
+    }
+    expect(() => parseShiftInterval('2026-12-01T02:00:00+02:00', '2026-12-01T06:00:00+02:00')).not.toThrow();
+    expect(() => parseShiftInterval('2026-12-01T21:00:00-03:00', '2026-12-02T01:00:00-03:00')).not.toThrow();
+  });
+
+  it('rejects an interval that is not exactly one slot (start off the grid, wrong length, midnight crossing)', () => {
+    for (const [s, e] of [
+      ['01:00', '05:00'], ['03:00', '07:00'], ['04:00', '08:00'], ['22:00', '23:00'],
+      ['00:00', '06:00'], ['06:00', '09:00'], ['12:00', '20:00'], ['00:30', '04:30'],
+    ] as const) {
+      expect(() => parseShiftInterval(`2026-12-01T${s}:00Z`, `2026-12-01T${e}:00Z`), `${s}-${e}`).toThrowError(ValidationError);
+    }
+    expect(() => parseShiftInterval('2026-12-01T22:00:00Z', '2026-12-02T02:00:00Z')).toThrowError(ValidationError);
+    expect(() => parseShiftInterval('2026-12-01T00:00:00Z', '2026-12-30T00:00:00Z')).toThrowError(ValidationError);
+  });
+
+  it('rejects seconds and fractions of a second even on a slot boundary', () => {
+    expect(() => parseShiftInterval('2026-12-01T00:00:01Z', '2026-12-01T04:00:01Z')).toThrowError(ValidationError);
+    expect(() => parseShiftInterval('2026-12-01T00:00:00.500Z', '2026-12-01T04:00:00.500Z')).toThrowError(ValidationError);
+  });
+
+  it('reports the grid violation as a field error on startsAt', () => {
+    try {
+      parseShiftInterval('2026-12-01T01:00:00Z', '2026-12-01T05:00:00Z');
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ValidationError);
+      expect(JSON.stringify((e as ValidationError).details)).toContain('startsAt');
+    }
+  });
+});
+
+describe('slot grid: slotOf, slotInterval, assertOnSlotGrid', () => {
+  it('there are exactly four slots of four hours with a two-hour transition between them', () => {
+    expect([...SHIFT_SLOT_START_HOURS_UTC]).toEqual([0, 6, 12, 18]);
+    expect(SHIFT_SLOT_HOURS).toBe(4);
+    const starts = [...SHIFT_SLOT_START_HOURS_UTC];
+    for (let i = 0; i < 3; i++) {
+      expect(starts[i + 1]! - starts[i]! - SHIFT_SLOT_HOURS).toBe(2);
+    }
+    expect(24 - starts[3]! - SHIFT_SLOT_HOURS + starts[0]!).toBe(2);
+  });
+
+  it('slotOf numbers slots 1-4 and returns null for every other moment', () => {
+    expect(['00', '06', '12', '18'].map((h) => slotOf(new Date(`2026-12-01T${h}:00:00Z`)))).toEqual([1, 2, 3, 4]);
+    for (const h of ['01', '04', '05', '10', '11', '17', '22', '23']) {
+      expect(slotOf(new Date(`2026-12-01T${h}:00:00Z`)), h).toBeNull();
+    }
+    expect(slotOf(new Date('2026-12-01T06:30:00Z'))).toBeNull();
+    expect(slotOf(new Date('2026-12-01T06:00:00.001Z'))).toBeNull();
+    expect(slotOf(new Date('invalid'))).toBeNull();
+  });
+
+  it('slotInterval and slotOf are inverse; every interval is one slot long', () => {
+    for (const slot of [1, 2, 3, 4] as const) {
+      const i = slotInterval('2098-03-10', slot);
+      expect(slotOf(i.startsAt)).toBe(slot);
+      expect(i.endsAt.getTime() - i.startsAt.getTime()).toBe(4 * 3600_000);
+      expect(assertOnSlotGrid(i)).toBe(slot);
+    }
+    expect(slotInterval('2098-03-10', 4).endsAt.toISOString()).toBe('2098-03-10T22:00:00.000Z');
+  });
+
+  it('slotInterval rejects a non-existent date and an unknown slot', () => {
+    expect(() => slotInterval('2098-02-30', 1)).toThrowError(ValidationError);
+    expect(() => slotInterval('2098-3-10', 1)).toThrowError(ValidationError);
+    expect(() => slotInterval('2098-03-10', 5 as never)).toThrowError(ValidationError);
+    expect(() => slotInterval('2098-03-10', 0 as never)).toThrowError(ValidationError);
+  });
+
+  it('a shift never crosses midnight in UTC: the last slot ends at 22:00', () => {
+    for (const slot of [1, 2, 3, 4] as const) {
+      const i = slotInterval('2098-03-10', slot);
+      expect(utcDayOf(i.startsAt)).toBe(utcDayOf(new Date(i.endsAt.getTime() - 1)));
+    }
   });
 });
 
@@ -184,6 +266,14 @@ describe('mapShiftDbError', () => {
     expect((err as ConflictError).details).toMatchObject({ reason: 'shift_overlap' });
   });
 
+  it('maps the slot grid check constraint to shift_not_on_slot_grid', () => {
+    const err = mapShiftDbError({ code: '23514', constraint: 'shifts_slot_grid', message: 'violates check constraint' });
+    expect(err).toBeInstanceOf(ConflictError);
+    expect((err as ConflictError).details).toMatchObject({ reason: 'shift_not_on_slot_grid' });
+    const other = { code: '23514', constraint: 'shifts_interval_check', message: 'x' };
+    expect(mapShiftDbError(other)).toBe(other);
+  });
+
   it.each(['shift_day_limit', 'shift_immutable', 'shift_cancelled_final', 'shift_history_missing', 'work_append_only'])(
     'maps the trigger message prefix %s to a ConflictError with that reason', (reason) => {
       const err = mapShiftDbError(new Error(`${reason}: some detail`));
@@ -241,5 +331,32 @@ describe('the rules stay in step with migration 077', () => {
   it('never touches the legacy cell tables', () => {
     expect(code).not.toMatch(/\b(ALTER|DROP|INSERT INTO|UPDATE|DELETE FROM)\s+(TABLE\s+)?(IF EXISTS\s+)?(cells|cell_members)\b/i);
     expect(code).not.toMatch(/\bREFERENCES\s+(cells|cell_members)\b/);
+  });
+});
+
+describe('the rules stay in step with migration 080 (slot grid)', () => {
+  const sql = readFileSync(
+    fileURLToPath(new URL('../../../db/migrations/080_shift_slot_grid.sql', import.meta.url)), 'utf8',
+  );
+  const code = sql.replace(/--.*$/gm, '');
+
+  it('lists exactly the slot start hours of the TypeScript constant', () => {
+    expect(code).toContain(`IN (${SHIFT_SLOT_START_HOURS_UTC.join(', ')})`);
+  });
+
+  it('fixes the duration at the slot length and demands whole minutes and seconds', () => {
+    expect(code).toContain(`ends_at - starts_at = INTERVAL '${SHIFT_SLOT_HOURS} hours'`);
+    expect(code).toMatch(/date_part\('minute', starts_at AT TIME ZONE 'UTC'\) = 0/);
+    expect(code).toMatch(/date_part\('second', starts_at AT TIME ZONE 'UTC'\) = 0/);
+  });
+
+  it('is added as NOT VALID under the name used by mapShiftDbError, exempting only cancelled shifts', () => {
+    expect(code).toMatch(/ADD CONSTRAINT shifts_slot_grid CHECK \(\s*status = 'cancelled'\s*OR/);
+    expect(code).toMatch(/\) NOT VALID;/);
+    expect(code).toMatch(/VALIDATE CONSTRAINT shifts_slot_grid/);
+  });
+
+  it('does not depend on the session time zone or on stable functions', () => {
+    expect(code).not.toMatch(/now\(\)|current_setting|::timestamp\b|\+ INTERVAL/);
   });
 });

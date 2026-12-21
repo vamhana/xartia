@@ -25,15 +25,18 @@ import {
   editRights,
   errorText,
   formatUtc,
-  intervalText,
-  isoToUtcInput,
-  utcInputToIso,
+  intervalToSlot,
+  shiftText,
+  slotLabel,
+  slotToInterval,
+  SLOT_NUMBERS,
   type PlanCoverage,
   type PositionKey,
   type RosterHistoryEntry,
   type RosterVersion,
   type Shift,
   type ShiftEvent,
+  type SlotNumber,
 } from '../lib/work-cells';
 import { useUser } from '../store';
 
@@ -97,8 +100,8 @@ export function ShiftPage(): ReactElement {
   function resetForm(): void { setParticipantId(''); setVacancyReason(''); setReason(''); }
 
   // Формы переноса и отмены.
-  const [newStart, setNewStart] = useState('');
-  const [newEnd, setNewEnd] = useState('');
+  const [newDate, setNewDate] = useState('');
+  const [newSlot, setNewSlot] = useState<SlotNumber>(1);
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [cancelReason, setCancelReason] = useState('');
 
@@ -125,11 +128,10 @@ export function ShiftPage(): ReactElement {
   }
 
   function submitReschedule(): void {
-    const starts = utcInputToIso(newStart);
-    const ends = utcInputToIso(newEnd);
-    if (!starts || !ends) { setMsg(null); setErr('Укажите начало и конец смены (время UTC)'); return; }
+    const target = slotToInterval(newDate, newSlot);
+    if (!target) { setMsg(null); setErr('Выберите дату и слот смены (время UTC)'); return; }
     if (rescheduleReason.trim() === '') { setMsg(null); setErr('Укажите причину переноса'); return; }
-    rescheduleM.mutate({ starts_at: starts, ends_at: ends, reason: rescheduleReason.trim() });
+    rescheduleM.mutate({ starts_at: target.startsAt, ends_at: target.endsAt, reason: rescheduleReason.trim() });
   }
 
   return (
@@ -140,7 +142,7 @@ export function ShiftPage(): ReactElement {
         <Link to="/work-cells/mine" style={s.link}>Мои смены</Link>
       </div>
       <div style={s.stack}>
-        <Card title={intervalText(shift.startsAt, shift.endsAt)} subtitle={`Основание: ${shift.basis}`}>
+        <Card title={shiftText(shift.startsAt, shift.endsAt)} subtitle={`Основание: ${shift.basis}`}>
           {msg && <div style={s.success}>{msg}</div>}
           {err && <div style={s.error}>{err}</div>}
         </Card>
@@ -192,19 +194,21 @@ export function ShiftPage(): ReactElement {
         )}
 
         {can?.canManageShift && (
-          <Card title="Перенос и отмена смены" subtitle="Только архитектор и совет. Время в UTC.">
+          <Card title="Перенос и отмена смены" subtitle="Только архитектор и совет. Смена занимает один из четырёх слотов суток UTC; перенос возможен только в свободный слот.">
             <div style={s.controls}>
-              <label style={s.label}>Новое начало
-                <input style={s.input} type="datetime-local" value={newStart} onChange={(e) => setNewStart(e.target.value)} />
+              <label style={s.label}>Новая дата (UTC)
+                <input style={s.input} type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} />
               </label>
-              <label style={s.label}>Новый конец
-                <input style={s.input} type="datetime-local" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} />
+              <label style={s.label}>Слот
+                <select style={s.input} value={newSlot} onChange={(e) => setNewSlot(Number(e.target.value) as SlotNumber)}>
+                  {SLOT_NUMBERS.map((n) => <option key={n} value={n}>{slotLabel(n)}</option>)}
+                </select>
               </label>
               <label style={{ ...s.label, flex: 1, minWidth: 200 }}>Причина переноса
                 <input style={s.input} value={rescheduleReason} onChange={(e) => setRescheduleReason(e.target.value)} />
               </label>
               <Button loading={rescheduleM.isPending} onClick={submitReschedule}>Перенести</Button>
-              <Button variant="ghost" size="sm" onClick={() => { setNewStart(isoToUtcInput(shift.startsAt)); setNewEnd(isoToUtcInput(shift.endsAt)); }}>
+              <Button variant="ghost" size="sm" onClick={() => { const cur = intervalToSlot(shift.startsAt, shift.endsAt); if (cur) { setNewDate(cur.date); setNewSlot(cur.slot); } }}>
                 Подставить текущие
               </Button>
             </div>
@@ -253,7 +257,7 @@ export function ShiftPage(): ReactElement {
                     <div style={s.muted}>
                       {formatUtc(ev.createdAt)} · {people.label(ev.actorId)}
                       {ev.eventType === 'rescheduled' && ev.oldStartsAt && ev.oldEndsAt && ev.newStartsAt && ev.newEndsAt
-                        ? ` · было ${intervalText(ev.oldStartsAt, ev.oldEndsAt)}, стало ${intervalText(ev.newStartsAt, ev.newEndsAt)}`
+                        ? ` · было ${shiftText(ev.oldStartsAt, ev.oldEndsAt)}, стало ${shiftText(ev.newStartsAt, ev.newEndsAt)}`
                         : ''}
                     </div>
                   </div>

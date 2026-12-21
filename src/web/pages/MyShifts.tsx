@@ -12,7 +12,7 @@ import { Card } from '../components/ui/Card';
 import { Spinner } from '../components/ui/Spinner';
 import { s } from '../components/work-cells/styles';
 import { useApiQuery } from '../hooks/useApi';
-import { POSITION_LABELS, errorText, intervalText, type Assignment } from '../lib/work-cells';
+import { POSITION_LABELS, errorText, shiftText, type Assignment } from '../lib/work-cells';
 
 export function MyShiftsPage(): ReactElement {
   const [showPast, setShowPast] = useState(false);
@@ -65,7 +65,7 @@ export function MyShiftsPage(): ReactElement {
               return (
                 <div key={`${a.shiftId}:${a.rosterVersion}`} style={{ ...s.row, opacity: cancelled ? 0.6 : 1 }}>
                   <div style={s.grow}>
-                    <Link to={`/shifts/${a.shiftId}`} style={s.link}>{intervalText(a.shiftStartsAt, a.shiftEndsAt)}</Link>
+                    <Link to={`/shifts/${a.shiftId}`} style={s.link}>{shiftText(a.shiftStartsAt, a.shiftEndsAt)}</Link>
                     <div style={s.muted}>{POSITION_LABELS[a.positionKey]}, версия состава {a.rosterVersion}</div>
                   </div>
                   {cancelled ? <Badge tone="danger">Отменена</Badge>

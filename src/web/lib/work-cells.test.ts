@@ -6,8 +6,10 @@ import {
   editRights,
   errorText,
   formatUtc,
-  isoToUtcInput,
-  utcInputToIso,
+  intervalToSlot,
+  shiftText,
+  slotLabel,
+  slotToInterval,
   type RosterVersion,
 } from './work-cells';
 
@@ -31,16 +33,34 @@ describe('время (UTC)', () => {
     expect(formatUtc('2098-04-01T06:05:00+02:00')).toBe('2098-04-01 04:05 UTC');
     expect(formatUtc('не дата')).toBe('не дата');
   });
-  it('utcInputToIso принимает только корректное «YYYY-MM-DDTHH:mm» и читает его как UTC', () => {
-    expect(utcInputToIso('2098-04-01T06:00')).toBe('2098-04-01T06:00:00Z');
-    expect(utcInputToIso('2098-04-01')).toBeNull();
-    expect(utcInputToIso('2098-02-31T06:00')).toBeNull();
-    expect(utcInputToIso('2098-04-01T25:00')).toBeNull();
-    expect(utcInputToIso('')).toBeNull();
+});
+
+describe('слоты суток UTC', () => {
+  it('slotLabel называет четыре слота', () => {
+    expect([1, 2, 3, 4].map((n) => slotLabel(n as 1 | 2 | 3 | 4))).toEqual([
+      'Слот 1 · 00:00–04:00 UTC', 'Слот 2 · 06:00–10:00 UTC', 'Слот 3 · 12:00–16:00 UTC', 'Слот 4 · 18:00–22:00 UTC',
+    ]);
   });
-  it('isoToUtcInput обратен utcInputToIso', () => {
-    expect(isoToUtcInput('2098-04-01T06:00:00.000Z')).toBe('2098-04-01T06:00');
-    expect(utcInputToIso(isoToUtcInput('2098-04-01T06:00:00.000Z'))).toBe('2098-04-01T06:00:00Z');
+  it('slotToInterval даёт интервал слота в ISO с Z и отвергает несуществующую дату', () => {
+    expect(slotToInterval('2098-04-01', 2)).toEqual({ startsAt: '2098-04-01T06:00:00.000Z', endsAt: '2098-04-01T10:00:00.000Z' });
+    expect(slotToInterval('2098-04-01', 4)?.endsAt).toBe('2098-04-01T22:00:00.000Z');
+    expect(slotToInterval('2098-02-30', 1)).toBeNull();
+    expect(slotToInterval('', 1)).toBeNull();
+    expect(slotToInterval('2098-4-1', 1)).toBeNull();
+  });
+  it('intervalToSlot обратна slotToInterval и не узнаёт интервал вне сетки', () => {
+    for (const n of [1, 2, 3, 4] as const) {
+      const i = slotToInterval('2098-04-01', n)!;
+      expect(intervalToSlot(i.startsAt, i.endsAt)).toEqual({ date: '2098-04-01', slot: n });
+    }
+    expect(intervalToSlot('2098-04-01T01:00:00Z', '2098-04-01T05:00:00Z')).toBeNull();
+    expect(intervalToSlot('2098-04-01T00:00:00Z', '2098-04-01T06:00:00Z')).toBeNull();
+    expect(intervalToSlot('2098-04-01T00:00:00Z', '2098-04-01T04:00:00+02:00')).toBeNull();
+    expect(intervalToSlot('не дата', 'не дата')).toBeNull();
+  });
+  it('shiftText показывает слот, а для старой смены вне сетки полный интервал', () => {
+    expect(shiftText('2098-04-01T12:00:00.000Z', '2098-04-01T16:00:00.000Z')).toBe('2098-04-01 · Слот 3 · 12:00–16:00 UTC');
+    expect(shiftText('2098-04-01T01:00:00.000Z', '2098-04-01T05:00:00.000Z')).toBe('2098-04-01 01:00 UTC — 2098-04-01 05:00 UTC');
   });
 });
 

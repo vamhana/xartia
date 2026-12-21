@@ -10,17 +10,19 @@
 // Если прав нет, очистка пропускается с сообщением, на работу БД это не влияет.
 //
 // Проверяет на реальном Postgres:
-//   * четыре смены в сутки (0–4, 6–10, 12–16, 18–22 UTC), пятая отклонена;
-//   * пересечения отклонены, смежные [start, end) разрешены, отменённые не
-//     считаются ни в пересечениях, ни в лимите;
-//   * перенос и отмена пишут историю, повторы идемпотентны;
-//   * смена через полночь учитывается в день начала, участники в разных
-//     часовых поясах = один и тот же абсолютный интервал, «наивное» время
-//     отвергается;
-//   * параллельность: 8 одновременных вставок на сутки дают ровно 4 смены,
-//     6 одинаковых интервалов ровно 1;
+//   * сетка из четырёх слотов суток UTC (00–04, 06–10, 12–16, 18–22; миграция 080):
+//     любой другой интервал отвергнут и сервисом, и самой БД; пятой смены в сутках нет;
+//   * повтор слота отклонён, соседние слоты разрешены (два часа перехода), отменённые
+//     смены не занимают слот;
+//   * перенос (только в свободный слот) и отмена пишут историю, повторы идемпотентны;
+//   * участники в разных часовых поясах = один и тот же абсолютный интервал,
+//     «наивное» время отвергается, смена не пересекает полночь UTC;
+//   * параллельность: 8 одновременных вставок в 4 слота дают ровно 4 смены,
+//     6 одинаковых слотов ровно 1;
 //   * прямой SQL не обходит гарантии (удаление, правка ячейки, снятие отмены,
-//     правка истории, смена без события, неверная форма события);
+//     правка истории, смена без события, неверная форма события, смена вне сетки);
+//   * (в откатываемой транзакции) резервный триггер лимита суток работает без сетки,
+//     а старую смену вне сетки при ограничении NOT VALID можно отменить;
 //   * прежние cells, cell_members и participants.cell_id не затронуты.
 //
 // Запуск: pnpm tsx scripts/test-work-cells-shifts.ts
@@ -28,6 +30,9 @@
 // (после seed-base и ensure-architect).
 
 import 'dotenv/config';
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { ConflictError, NotFoundError, ValidationError } from '../src/core/errors.js';
 import {
@@ -39,6 +44,7 @@ import {
   listShifts,
   rescheduleShift,
 } from '../src/core/work-cells/service.js';
+import { slotInterval, type ShiftSlot } from '../src/core/work-cells/shift-rules.js';
 import { query, transaction } from '../src/lib/db.js';
 import { gracefulShutdown } from '../src/lib/shutdown.js';
 
@@ -81,6 +87,11 @@ const q = async (sql: string, p: unknown[] = []): Promise<any[]> => query(sql, p
 
 const DAY = '2098-03-10';
 const at = (day: string, hhmm: string): string => `${day}T${hhmm}:00Z`;
+/** Слот суток UTC (1–4) как пара startsAt и endsAt в ISO. */
+const sl = (day: string, n: ShiftSlot): { startsAt: string; endsAt: string } => {
+  const i = slotInterval(day, n);
+  return { startsAt: i.startsAt.toISOString(), endsAt: i.endsAt.toISOString() };
+};
 const nextDay = (day: string, n = 1): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 async function counts(): Promise<Record<string, number>> {
@@ -119,110 +130,113 @@ async function scenario(): Promise<void> {
   await expectError('1c. не UUID → ValidationError', createWorkCell(actor, { taskId: 'abc' }), ValidationError);
   await expectError('1d. неизвестный актёр → NotFound', createWorkCell('00000000-0000-4000-8000-000000000000', { taskId }), NotFoundError);
 
-  // ── 2. Пример владельца: 4 смены в сутки ─────────────────────────────
-  const slots: Array<[string, string]> = [['00:00', '04:00'], ['06:00', '10:00'], ['12:00', '16:00'], ['18:00', '22:00']];
+  // ── 2. Четыре слота суток UTC ────────────────────────────────────────
   const four = [];
-  for (const [s, e] of slots) { four.push(await createShift(actor, { workCellId: cell.id, startsAt: at(DAY, s), endsAt: at(DAY, e), basis: 'смена по плану' })); }
-  eq('2a. четыре смены 0–4, 6–10, 12–16, 18–22 созданы', four.map((s) => s.startsAt.slice(11, 16)), ['00:00', '06:00', '12:00', '18:00']);
-  eq('2b. список смен ячейки по возрастанию начала', (await listShifts(cell.id)).map((s) => s.id), four.map((s) => s.id));
-  await expectConflict('2c. пятая смена за те же сутки отклонена: shift_day_limit', createShift(actor, { workCellId: cell.id, startsAt: at(DAY, '22:00'), endsAt: at(DAY, '23:00'), basis: 'лишняя' }), 'shift_day_limit');
+  for (const n of [1, 2, 3, 4] as const) { four.push(await createShift(actor, { workCellId: cell.id, ...sl(DAY, n), basis: 'смена по плану' })); }
+  eq('2a. четыре слота суток 00–04, 06–10, 12–16, 18–22 UTC заняты', four.map((x) => x.startsAt.slice(11, 16)), ['00:00', '06:00', '12:00', '18:00']);
+  eq('2b. список смен ячейки по возрастанию начала', (await listShifts(cell.id)).map((x) => x.id), four.map((x) => x.id));
+  await expectError('2c. пятой смены в сутках нет: интервал вне сетки отвергнут (ValidationError)', createShift(actor, { workCellId: cell.id, startsAt: at(DAY, '22:00'), endsAt: at(DAY, '23:00'), basis: 'лишняя' }), ValidationError);
+  await expectConflict('2d. все слоты суток заняты: повтор слота отклонён (триггер лимита срабатывает раньше EXCLUDE): shift_day_limit', createShift(actor, { workCellId: cell.id, ...sl(DAY, 4), basis: 'лишняя' }), 'shift_day_limit');
   const d2 = nextDay(DAY);
-  const nextDayShift = await createShift(actor, { workCellId: cell.id, startsAt: at(d2, '00:00'), endsAt: at(d2, '04:00'), basis: 'следующие сутки' });
-  eq('2d. на следующие сутки смена создаётся', nextDayShift.status, 'planned');
+  const nextDayShift = await createShift(actor, { workCellId: cell.id, ...sl(d2, 1), basis: 'следующие сутки' });
+  eq('2e. на следующие сутки слот свободен', nextDayShift.status, 'planned');
 
-  // ── 3. Пересечения и смежность ───────────────────────────────────────
+  // ── 3. Пересечения и соседние слоты ──────────────────────────────────
   const cellB = await createWorkCell(actor, { taskId });
-  const b1 = await createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '10:00'), endsAt: at(DAY, '12:00'), basis: 'b1' });
-  await expectConflict('3a. пересечение отклонено: shift_overlap', createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '11:00'), endsAt: at(DAY, '13:00'), basis: 'x' }), 'shift_overlap');
-  await expectConflict('3b. вложенная смена отклонена: shift_overlap', createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '10:30'), endsAt: at(DAY, '11:00'), basis: 'x' }), 'shift_overlap');
-  const adj = await createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '12:00'), endsAt: at(DAY, '14:00'), basis: 'смежная' });
-  const adjBefore = await createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '08:00'), endsAt: at(DAY, '10:00'), basis: 'смежная слева' });
-  eq('3c. смежные [10:00,12:00) и [12:00,14:00) не пересекаются (полуинтервал)', [adj.status, adjBefore.status], ['planned', 'planned']);
+  const b1 = await createShift(actor, { workCellId: cellB.id, ...sl(DAY, 3), basis: 'b1' });
+  await expectConflict('3a. тот же слот отклонён: shift_overlap', createShift(actor, { workCellId: cellB.id, ...sl(DAY, 3), basis: 'x' }), 'shift_overlap');
+  await expectError('3b. интервал вне сетки, захватывающий занятый слот, отвергнут как вне сетки (ValidationError)', createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '11:00'), endsAt: at(DAY, '15:00'), basis: 'x' }), ValidationError);
+  const adj = await createShift(actor, { workCellId: cellB.id, ...sl(DAY, 4), basis: 'соседний слот справа' });
+  const adjBefore = await createShift(actor, { workCellId: cellB.id, ...sl(DAY, 2), basis: 'соседний слот слева' });
+  eq('3c. соседние слоты 06–10, 12–16 и 18–22 одной ячейки разрешены (между ними два часа перехода)', [adj.status, adjBefore.status], ['planned', 'planned']);
   const cellC = await createWorkCell(actor, { taskId });
-  const c1 = await createShift(actor, { workCellId: cellC.id, startsAt: at(DAY, '10:00'), endsAt: at(DAY, '12:00'), basis: 'в другой ячейке' });
-  eq('3d. то же время в другой рабочей ячейке разрешено', c1.status, 'planned');
+  const c1 = await createShift(actor, { workCellId: cellC.id, ...sl(DAY, 3), basis: 'в другой ячейке' });
+  eq('3d. тот же слот в другой рабочей ячейке разрешён', c1.status, 'planned');
 
-  // ── 4. Отменённые не учитываются ─────────────────────────────────────
+  // ── 4. Отменённые не занимают слот ───────────────────────────────────
   const cancelled = await cancelShift(actor, b1.id, 'не нужна');
   eq('4a. отмена: статус cancelled', cancelled.status, 'cancelled');
-  const reuse = await createShift(actor, { workCellId: cellB.id, startsAt: at(DAY, '10:00'), endsAt: at(DAY, '12:00'), basis: 'на месте отменённой' });
+  const reuse = await createShift(actor, { workCellId: cellB.id, ...sl(DAY, 3), basis: 'на месте отменённой' });
   eq('4b. на месте отменённой смены можно создать новую', reuse.status, 'planned');
   const cancelFirst = await cancelShift(actor, four[0]!.id, 'сняли с плана');
-  const refill = await createShift(actor, { workCellId: cell.id, startsAt: at(DAY, '00:00'), endsAt: at(DAY, '04:00'), basis: 'замена в слоте' });
-  eq('4c. отменённая смена не занимает лимит суток и интервал', [cancelFirst.status, refill.status], ['cancelled', 'planned']);
+  const refill = await createShift(actor, { workCellId: cell.id, ...sl(DAY, 1), basis: 'замена в слоте' });
+  eq('4c. отменённая смена не занимает слот', [cancelFirst.status, refill.status], ['cancelled', 'planned']);
   eq('4d. по умолчанию список без отменённых, с флагом показывает все', [(await listShifts(cell.id, { from: at(DAY, '00:00'), to: at(d2, '00:00') })).length, (await listShifts(cell.id, { from: at(DAY, '00:00'), to: at(d2, '00:00'), includeCancelled: true })).length], [4, 5]);
 
   // ── 5. Перенос, история, идемпотентность ─────────────────────────────
   const cellD = await createWorkCell(actor, { taskId });
-  const s1 = await createShift(actor, { workCellId: cellD.id, startsAt: at(DAY, '06:00'), endsAt: at(DAY, '10:00'), basis: 'исходное' });
-  await createShift(actor, { workCellId: cellD.id, startsAt: at(DAY, '12:00'), endsAt: at(DAY, '16:00'), basis: 'соседняя' });
-  const moved = await rescheduleShift(actor, s1.id, { startsAt: at(DAY, '07:00'), endsAt: at(DAY, '11:00'), reason: 'сдвиг на час' });
-  eq('5a. перенос меняет интервал', [moved.startsAt, moved.endsAt], [at(DAY, '07:00').replace('Z', '.000Z'), at(DAY, '11:00').replace('Z', '.000Z')]);
-  await expectConflict('5b. перенос в занятое время отклонён: shift_overlap', rescheduleShift(actor, s1.id, { startsAt: at(DAY, '11:00'), endsAt: at(DAY, '13:00'), reason: 'x' }), 'shift_overlap');
-  eq('5c. после отклонённого переноса смена не изменилась', (await getShift(s1.id)).startsAt, moved.startsAt);
-  const again = await rescheduleShift(actor, s1.id, { startsAt: at(DAY, '07:00'), endsAt: at(DAY, '11:00'), reason: 'повтор' });
-  eq('5d. повторный перенос на тот же интервал ничего не меняет', again.startsAt, moved.startsAt);
+  const s1 = await createShift(actor, { workCellId: cellD.id, ...sl(DAY, 2), basis: 'исходное' });
+  await createShift(actor, { workCellId: cellD.id, ...sl(DAY, 4), basis: 'соседняя' });
+  await expectError('5a. перенос вне сетки отвергнут (ValidationError): сдвиг на час невозможен', rescheduleShift(actor, s1.id, { startsAt: at(DAY, '07:00'), endsAt: at(DAY, '11:00'), reason: 'сдвиг на час' }), ValidationError);
+  const moved = await rescheduleShift(actor, s1.id, { ...sl(DAY, 3), reason: 'перенос в слот 3' });
+  eq('5b. перенос в свободный слот меняет интервал', [moved.startsAt, moved.endsAt], [sl(DAY, 3).startsAt, sl(DAY, 3).endsAt]);
+  await expectConflict('5c. перенос в занятый слот отклонён: shift_overlap', rescheduleShift(actor, s1.id, { ...sl(DAY, 4), reason: 'x' }), 'shift_overlap');
+  eq('5d. после отклонённого переноса смена не изменилась', (await getShift(s1.id)).startsAt, moved.startsAt);
+  const again = await rescheduleShift(actor, s1.id, { ...sl(DAY, 3), reason: 'повтор' });
+  eq('5e. повторный перенос в тот же слот ничего не меняет', again.startsAt, moved.startsAt);
   await cancelShift(actor, s1.id, 'отмена после переноса');
   const cancelAgain = await cancelShift(actor, s1.id, 'повторная отмена');
-  eq('5e. повторная отмена идемпотентна', cancelAgain.status, 'cancelled');
-  await expectConflict('5f. отменённую смену перенести нельзя: shift_cancelled_final', rescheduleShift(actor, s1.id, { startsAt: at(DAY, '20:00'), endsAt: at(DAY, '21:00'), reason: 'x' }), 'shift_cancelled_final');
+  eq('5f. повторная отмена идемпотентна', cancelAgain.status, 'cancelled');
+  await expectConflict('5g. отменённую смену перенести нельзя: shift_cancelled_final', rescheduleShift(actor, s1.id, { ...sl(DAY, 1), reason: 'x' }), 'shift_cancelled_final');
   const hist = await getShiftHistory(s1.id);
-  eq('5g. история: created → rescheduled → cancelled, без лишних событий от повторов', hist.map((h) => h.eventType), ['created', 'rescheduled', 'cancelled']);
-  eq('5h. событие переноса хранит старый и новый интервал и причину', [hist[1]?.oldStartsAt, hist[1]?.newStartsAt, hist[1]?.reason], [s1.startsAt, moved.startsAt, 'сдвиг на час']);
-  eq('5i. порядок событий устойчив (seq возрастает)', hist.every((h, i) => i === 0 || h.seq > hist[i - 1]!.seq), true);
+  eq('5h. история: created → rescheduled → cancelled, без лишних событий от повторов и отклонённых попыток', hist.map((h) => h.eventType), ['created', 'rescheduled', 'cancelled']);
+  eq('5i. событие переноса хранит старый и новый интервал и причину', [hist[1]?.oldStartsAt, hist[1]?.newStartsAt, hist[1]?.reason], [s1.startsAt, moved.startsAt, 'перенос в слот 3']);
+  eq('5j. порядок событий устойчив (seq возрастает)', hist.every((h, i) => i === 0 || h.seq > hist[i - 1]!.seq), true);
 
-  // ── 6. Время: пояса, полночь, наивное время ─────────────────────────
+  // ── 6. Время: пояса, наивное время, сетка ────────────────────────────
   const cellE = await createWorkCell(actor, { taskId });
   const e1 = await createShift(actor, { workCellId: cellE.id, startsAt: '2098-03-10T02:00:00+02:00', endsAt: '2098-03-10T06:00:00+02:00', basis: 'в поясе +2' });
-  eq('6a. 02:00–06:00 при +02:00 хранится как 00:00–04:00 UTC', [e1.startsAt.slice(0, 16), e1.endsAt.slice(0, 16)], ['2098-03-10T00:00', '2098-03-10T04:00']);
-  await expectConflict('6b. тот же момент в другом поясе это пересечение', createShift(actor, { workCellId: cellE.id, startsAt: at(DAY, '00:00'), endsAt: at(DAY, '04:00'), basis: 'x' }), 'shift_overlap');
-  await expectError('6c. время без смещения отвергнуто (ValidationError)', createShift(actor, { workCellId: cellE.id, startsAt: '2098-03-10T06:00:00', endsAt: '2098-03-10T08:00:00', basis: 'x' }), ValidationError);
+  eq('6a. 02:00–06:00 при +02:00 хранится как слот 00:00–04:00 UTC', [e1.startsAt.slice(0, 16), e1.endsAt.slice(0, 16)], ['2098-03-10T00:00', '2098-03-10T04:00']);
+  await expectConflict('6b. тот же слот, записанный в UTC, это пересечение', createShift(actor, { workCellId: cellE.id, ...sl(DAY, 1), basis: 'x' }), 'shift_overlap');
+  await expectError('6c. время без смещения отвергнуто (ValidationError)', createShift(actor, { workCellId: cellE.id, startsAt: '2098-03-10T06:00:00', endsAt: '2098-03-10T10:00:00', basis: 'x' }), ValidationError);
   await expectError('6d. начало не раньше конца отвергнуто', createShift(actor, { workCellId: cellE.id, startsAt: at(DAY, '08:00'), endsAt: at(DAY, '08:00'), basis: 'x' }), ValidationError);
-  await expectError('6e. пустое основание отвергнуто', createShift(actor, { workCellId: cellE.id, startsAt: at(DAY, '08:00'), endsAt: at(DAY, '09:00'), basis: '  ' }), ValidationError);
-  const cellF = await createWorkCell(actor, { taskId });
-  const night = await createShift(actor, { workCellId: cellF.id, startsAt: at(DAY, '22:00'), endsAt: at(d2, '02:00'), basis: 'через полночь' });
-  eq('6f. смена через полночь создана', [night.startsAt.slice(0, 16), night.endsAt.slice(0, 16)], ['2098-03-10T22:00', '2098-03-11T02:00']);
-  await expectConflict('6g. пересечение через полночь отклонено', createShift(actor, { workCellId: cellF.id, startsAt: at(d2, '01:00'), endsAt: at(d2, '03:00'), basis: 'x' }), 'shift_overlap');
-  // Ночная смена 22:00–02:00 считается в сутки НАЧАЛА (d1): на сутки d2 она лимит не занимает.
-  for (const [s, e] of [['06:00', '10:00'], ['12:00', '16:00'], ['17:00', '18:00']]) {
-    await createShift(actor, { workCellId: cellF.id, startsAt: at(d2, s!), endsAt: at(d2, e!), basis: 'сутки 2' });
-  }
-  const fourthOnD2 = await createShift(actor, { workCellId: cellF.id, startsAt: at(d2, '19:00'), endsAt: at(d2, '20:00'), basis: 'четвёртая за сутки 2' });
-  eq('6h. смена, начатая в предыдущие сутки, не занимает лимит следующих: на d2 проходит 4-я смена', fourthOnD2.status, 'planned');
-  await expectConflict('6i. пятая смена суток d2 отклонена по дню начала', createShift(actor, { workCellId: cellF.id, startsAt: at(d2, '21:00'), endsAt: at(d2, '22:00'), basis: 'пятая' }), 'shift_day_limit');
+  await expectError('6e. пустое основание отвергнуто', createShift(actor, { workCellId: cellE.id, ...sl(DAY, 2), basis: '  ' }), ValidationError);
+  eq('6f. смена не пересекает полночь UTC: слот 4 заканчивается в 22:00 того же дня', [four[3]!.startsAt.slice(0, 10), four[3]!.endsAt.slice(0, 16)], [DAY, `${DAY}T22:00`]);
+  const offGrid: Array<[string, string]> = [
+    [at(DAY, '22:00'), at(d2, '02:00')], [at(DAY, '01:00'), at(DAY, '05:00')], [at(DAY, '04:00'), at(DAY, '08:00')],
+    [at(DAY, '00:00'), at(DAY, '06:00')], [at(DAY, '06:00'), at(DAY, '09:00')], [at(DAY, '06:30'), at(DAY, '10:30')],
+    [at(DAY, '00:00'), at(DAY, '08:00')], [`${DAY}T06:00:00.500Z`, `${DAY}T10:00:00.500Z`],
+  ];
+  const rejected = await Promise.all(offGrid.map(async ([st, en]) => {
+    const r = await outcome(createShift(actor, { workCellId: cellE.id, startsAt: st, endsAt: en, basis: 'вне сетки' }));
+    return !r.ok && r.error instanceof ValidationError;
+  }));
+  eq('6g. восемь интервалов вне сетки (через полночь, сдвиг на час, не та длина, не целые часы, доли секунды) отвергнуты', rejected, offGrid.map(() => true));
+  eq('6h. отвергнутые интервалы ничего не создали: в ячейке одна смена', (await listShifts(cellE.id, { includeCancelled: true })).length, 1);
 
   // ── 7. Параллельность ────────────────────────────────────────────────
   const cellG = await createWorkCell(actor, { taskId });
-  const par = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => createShift(actor, {
-    workCellId: cellG.id, startsAt: at(DAY, `${String(i * 2).padStart(2, '0')}:00`), endsAt: at(DAY, `${String(i * 2 + 1).padStart(2, '0')}:00`), basis: `гонка ${i}`,
+  const par = await Promise.allSettled(([1, 2, 3, 4, 1, 2, 3, 4] as const).map((n, i) => createShift(actor, {
+    workCellId: cellG.id, ...sl(DAY, n), basis: `гонка ${i}`,
   })));
   const okN = par.filter((r) => r.status === 'fulfilled').length;
-  const limited = par.filter((r) => r.status === 'rejected' && r.reason instanceof ConflictError && (r.reason.details as { reason?: string })?.reason === 'shift_day_limit').length;
-  eq('7a. 8 параллельных вставок на сутки: ровно 4 успешны, 4 с shift_day_limit', [okN, limited], [4, 4]);
-  eq('7b. в БД ровно 4 неотменённые смены этих суток', ((await q(`SELECT count(*)::int AS n FROM shifts WHERE work_cell_id = $1 AND status <> 'cancelled'`, [cellG.id]))[0] as { n: number }).n, 4);
+  const refused = par.filter((r) => r.status === 'rejected' && r.reason instanceof ConflictError
+    && ['shift_overlap', 'shift_day_limit'].includes((r.reason.details as { reason?: string })?.reason ?? '')).length;
+  eq('7a. 8 параллельных вставок в 4 слота (по две на слот): ровно 4 успешны, 4 отклонены как shift_overlap или shift_day_limit', [okN, refused], [4, 4]);
+  eq('7b. в БД ровно 4 неотменённые смены, по одной на слот', ((await q(`SELECT count(DISTINCT starts_at)::int AS n FROM shifts WHERE work_cell_id = $1 AND status <> 'cancelled'`, [cellG.id]))[0] as { n: number }).n, 4);
   const cellH = await createWorkCell(actor, { taskId });
-  const dup = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => createShift(actor, { workCellId: cellH.id, startsAt: at(DAY, '10:00'), endsAt: at(DAY, '12:00'), basis: `одинаковая ${i}` })));
-  eq('7c. 6 одинаковых интервалов одновременно: ровно 1 успешна, 5 с shift_overlap или лимит-блокировкой',
+  const dup = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => createShift(actor, { workCellId: cellH.id, ...sl(DAY, 3), basis: `одинаковая ${i}` })));
+  eq('7c. 6 одинаковых слотов одновременно: ровно 1 успешна, 5 с ConflictError',
     [dup.filter((r) => r.status === 'fulfilled').length, dup.filter((r) => r.status === 'rejected' && r.reason instanceof ConflictError).length], [1, 5]);
   const cellI = await createWorkCell(actor, { taskId });
-  const i1 = await createShift(actor, { workCellId: cellI.id, startsAt: at(DAY, '01:00'), endsAt: at(DAY, '02:00'), basis: 'i1' });
-  const i2 = await createShift(actor, { workCellId: cellI.id, startsAt: at(DAY, '03:00'), endsAt: at(DAY, '04:00'), basis: 'i2' });
+  const i1 = await createShift(actor, { workCellId: cellI.id, ...sl(DAY, 1), basis: 'i1' });
+  const i2 = await createShift(actor, { workCellId: cellI.id, ...sl(DAY, 2), basis: 'i2' });
   const mv = await Promise.allSettled([
-    rescheduleShift(actor, i1.id, { startsAt: at(DAY, '08:00'), endsAt: at(DAY, '09:00'), reason: 'в общий слот' }),
-    rescheduleShift(actor, i2.id, { startsAt: at(DAY, '08:00'), endsAt: at(DAY, '09:00'), reason: 'в общий слот' }),
+    rescheduleShift(actor, i1.id, { ...sl(DAY, 3), reason: 'в общий слот' }),
+    rescheduleShift(actor, i2.id, { ...sl(DAY, 3), reason: 'в общий слот' }),
   ]);
   eq('7d. два параллельных переноса в один слот: выигрывает ровно один', mv.filter((r) => r.status === 'fulfilled').length, 1);
 
   // Параллельные операции над ОДНОЙ сменой: строка блокируется, повторы не дублируют историю.
   const cellJ = await createWorkCell(actor, { taskId });
-  const j1 = await createShift(actor, { workCellId: cellJ.id, startsAt: at(DAY, '01:00'), endsAt: at(DAY, '02:00'), basis: 'j1' });
+  const j1 = await createShift(actor, { workCellId: cellJ.id, ...sl(DAY, 1), basis: 'j1' });
   const cancels = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => cancelShift(actor, j1.id, `параллельная отмена ${i}`)));
   eq('7e. 6 параллельных отмен одной смены: все успешны, событие «cancelled» ровно одно',
     [cancels.every((r) => r.status === 'fulfilled'), (await getShiftHistory(j1.id)).filter((h) => h.eventType === 'cancelled').length], [true, 1]);
-  const j2 = await createShift(actor, { workCellId: cellJ.id, startsAt: at(DAY, '05:00'), endsAt: at(DAY, '06:00'), basis: 'j2' });
+  const j2 = await createShift(actor, { workCellId: cellJ.id, ...sl(DAY, 2), basis: 'j2' });
   const moves = await Promise.allSettled([
-    rescheduleShift(actor, j2.id, { startsAt: at(DAY, '08:00'), endsAt: at(DAY, '09:00'), reason: 'вариант A' }),
-    rescheduleShift(actor, j2.id, { startsAt: at(DAY, '10:00'), endsAt: at(DAY, '11:00'), reason: 'вариант B' }),
+    rescheduleShift(actor, j2.id, { ...sl(DAY, 3), reason: 'вариант A' }),
+    rescheduleShift(actor, j2.id, { ...sl(DAY, 4), reason: 'вариант B' }),
   ]);
   const jh = await getShiftHistory(j2.id);
   eq('7f. два параллельных переноса одной смены выстраиваются в цепочку: старый интервал второго события = новому первого',
@@ -233,6 +247,7 @@ async function scenario(): Promise<void> {
     const m = await rawError(sql, params);
     if (m?.startsWith(prefix)) { pass(label); } else { fail(label, { получено: m }); }
   };
+  const GRID = 'new row for relation "shifts" violates check constraint "shifts_slot_grid"';
   await msg('8a. удалить смену нельзя: shift_immutable', 'DELETE FROM shifts WHERE id = $1', [adj.id], 'shift_immutable');
   await msg('8b. перенести смену в другую ячейку нельзя: shift_immutable', 'UPDATE shifts SET work_cell_id = $2 WHERE id = $1', [adj.id, cellC.id], 'shift_immutable');
   await msg('8c. править основание нельзя: shift_immutable', "UPDATE shifts SET basis = 'другое' WHERE id = $1", [adj.id], 'shift_immutable');
@@ -243,18 +258,90 @@ async function scenario(): Promise<void> {
   await msg('8h. TRUNCATE shifts CASCADE нельзя: work_append_only', 'TRUNCATE shifts CASCADE', [], 'work_append_only');
   eq('8h2. TRUNCATE shifts, shift_events отклоняется (ссылки из ростера и истории)', (await rawError('TRUNCATE shifts, shift_events')) !== null, true);
   eq('8h3. обычный TRUNCATE shifts отклоняется (ссылка из истории)', (await rawError('TRUNCATE shifts')) !== null, true);
+  const free1 = sl(DAY, 1);
   await msg('8i. смена без события истории не фиксируется: shift_history_missing',
-    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-05-01T00:00:00Z', '2098-05-01T02:00:00Z', 'без истории', $2)", [cellC.id, actor], 'shift_history_missing');
+    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, $3, $4, 'без истории', $2)", [cellC.id, actor, free1.startsAt, free1.endsAt], 'shift_history_missing');
   await msg('8j. прямой перенос без события не фиксируется: shift_history_missing',
-    "UPDATE shifts SET starts_at = '2098-03-10T20:00:00Z', ends_at = '2098-03-10T21:00:00Z' WHERE id = $1", [adj.id], 'shift_history_missing');
+    'UPDATE shifts SET starts_at = $2, ends_at = $3 WHERE id = $1', [adj.id, sl(DAY, 1).startsAt, sl(DAY, 1).endsAt], 'shift_history_missing');
   await msg('8k. событие неверной формы отвергнуто (shift_events_shape)',
     "INSERT INTO shift_events (shift_id, event_type, actor_id, reason, old_starts_at, old_ends_at, new_starts_at, new_ends_at) VALUES ($1, 'created', $2, 'x', now(), now(), now(), now())", [adj.id, actor], 'new row for relation "shift_events" violates check constraint "shift_events_shape"');
   await msg('8l. начало не раньше конца отвергнуто (shifts_interval_check)',
-    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-06-01T05:00:00Z', '2098-06-01T05:00:00Z', 'x', $2)", [cellC.id, actor], 'new row for relation "shifts" violates check constraint "shifts_interval_check"');
-  eq('8m. отклонённые обходы ничего не оставили: смена adj без изменений',
+    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-06-01T06:00:00Z', '2098-06-01T06:00:00Z', 'x', $2)", [cellC.id, actor], 'new row for relation "shifts" violates check constraint "shifts_interval_check"');
+  await msg('8m. смена вне сетки не вставляется прямым SQL: shifts_slot_grid',
+    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-06-02T01:00:00Z', '2098-06-02T05:00:00Z', 'x', $2)", [cellC.id, actor], GRID);
+  await msg('8n. слот неверной длины не вставляется прямым SQL: shifts_slot_grid',
+    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-06-02T06:00:00Z', '2098-06-02T09:00:00Z', 'x', $2)", [cellC.id, actor], GRID);
+  await msg('8o. начало не на целом часе слота не вставляется: shifts_slot_grid',
+    "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, '2098-06-02T06:30:00Z', '2098-06-02T10:30:00Z', 'x', $2)", [cellC.id, actor], GRID);
+  await msg('8p. запланированную смену нельзя сдвинуть с сетки прямым SQL: shifts_slot_grid',
+    "UPDATE shifts SET starts_at = starts_at + INTERVAL '1 hour', ends_at = ends_at + INTERVAL '1 hour' WHERE id = $1", [reuse.id], GRID);
+  eq('8q. отклонённые обходы ничего не оставили: смена adj без изменений',
     (await getShift(adj.id)).startsAt, adj.startsAt);
   await q("UPDATE work_cells SET status = 'closed' WHERE id = $1", [cellC.id]);
-  await expectConflict('8n. в закрытую рабочую ячейку смены не добавляются: work_cell_closed', createShift(actor, { workCellId: cellC.id, startsAt: at(DAY, '20:00'), endsAt: at(DAY, '21:00'), basis: 'x' }), 'work_cell_closed');
+  await expectConflict('8r. в закрытую рабочую ячейку смены не добавляются: work_cell_closed', createShift(actor, { workCellId: cellC.id, ...sl(DAY, 2), basis: 'x' }), 'work_cell_closed');
+
+  // ── 8s. DDL в откатываемых транзакциях ───────────────────────────────
+  // Резервный триггер лимита суток при сетке недостижим обычным путём, а «старая смена вне сетки»
+  // возможна только на данных, созданных до миграции 080. Оба случая проверяются на настоящей БД
+  // внутри транзакций, которые в конце откатываются (ограничение возвращается на место).
+  const migration = readFileSync(fileURLToPath(new URL('../db/migrations/080_shift_slot_grid.sql', import.meta.url)), 'utf8');
+  const addGrid = /ALTER TABLE shifts\s+ADD CONSTRAINT shifts_slot_grid[\s\S]*?NOT VALID;/.exec(migration)?.[0];
+  if (!addGrid) { fail('8s. в миграции 080 найден оператор ADD CONSTRAINT', null); }
+  else {
+    const ROLLBACK = new Error('smoke-rollback');
+    let skipped: string | null = null;
+    const inRolledBackTx = async (label: string, body: (c: import('pg').PoolClient) => Promise<void>): Promise<void> => {
+      try {
+        await transaction(async (c) => {
+          try { await c.query('ALTER TABLE shifts DROP CONSTRAINT shifts_slot_grid'); } catch (e) { skipped = e instanceof Error ? e.message : String(e); throw ROLLBACK; }
+          await body(c);
+          throw ROLLBACK;
+        });
+      } catch (e) { if (e !== ROLLBACK) { fail(label, String(e)); } }
+    };
+
+    let dayLimit: string | undefined;
+    await inRolledBackTx('8s. транзакция без ограничения сетки (лимит суток)', async (c) => {
+      const cellL = await createWorkCell(actor, { taskId }, { client: c });
+      const day3 = nextDay(DAY, 2);
+      for (const n of [1, 2, 3, 4] as const) {
+        const i = sl(day3, n);
+        await c.query('INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, $2, $3, $4, $5)', [cellL.id, i.startsAt, i.endsAt, `слот ${n}`, actor]);
+      }
+      await c.query('SAVEPOINT fifth');
+      try {
+        await c.query("INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, $2, $3, 'пятая', $4)", [cellL.id, `${day3}T22:00:00Z`, `${day3}T23:00:00Z`, actor]);
+        dayLimit = 'no error';
+      } catch (e) { dayLimit = e instanceof Error ? e.message.split(':')[0] : String(e); }
+      await c.query('ROLLBACK TO fifth');
+    });
+
+    let legacyCancelled: string | undefined;
+    await inRolledBackTx('8t. транзакция со старой сменой вне сетки', async (c) => {
+      const cellL = await createWorkCell(actor, { taskId }, { client: c });
+      const day4 = nextDay(DAY, 3);
+      const legacy = (await c.query(
+        "INSERT INTO shifts (work_cell_id, starts_at, ends_at, basis, created_by) VALUES ($1, $2, $3, 'старая смена вне сетки', $4) RETURNING id",
+        [cellL.id, `${day4}T01:00:00Z`, `${day4}T05:00:00Z`, actor],
+      )).rows[0] as { id: string };
+      await c.query("INSERT INTO shift_events (shift_id, event_type, actor_id, reason, new_starts_at, new_ends_at) VALUES ($1, 'created', $2, 'старая смена', $3, $4)",
+        [legacy.id, actor, `${day4}T01:00:00Z`, `${day4}T05:00:00Z`]);
+      // ALTER TABLE невозможен, пока в очереди отложенные проверки: «проигрываем» их (история есть, проверка пройдёт).
+      await c.query('SET CONSTRAINTS ALL IMMEDIATE');
+      await c.query(addGrid);
+      await c.query('SET CONSTRAINTS ALL DEFERRED');
+      legacyCancelled = (await cancelShift(actor, legacy.id, 'отмена старой смены', { client: c })).status;
+    });
+
+    if (skipped !== null) {
+      console.log(`SKIP  8s–8u. нужны права владельца таблицы shifts (ALTER TABLE): ${skipped}`);
+    } else {
+      eq('8s. без сетки пятую смену суток останавливает резервный триггер: shift_day_limit', dayLimit, 'shift_day_limit');
+      eq('8t. старая смена вне сетки при ограничении NOT VALID отменяется (отменённые из проверки исключены)', legacyCancelled, 'cancelled');
+    }
+    const restored = ((await q("SELECT count(*)::int AS n FROM pg_constraint WHERE conname = 'shifts_slot_grid' AND conrelid = 'shifts'::regclass"))[0] as { n: number }).n;
+    eq('8u. после откатов ограничение shifts_slot_grid на месте', restored, 1);
+  }
 
   // ── 9. Прежняя модель не затронута ───────────────────────────────────
   eq('9. прежние cells, cell_members и participants.cell_id не изменились', await counts(), legacyBefore);

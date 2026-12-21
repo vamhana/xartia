@@ -7,8 +7,9 @@
 //   * без токена 401; вход валидируется (время только со смещением, лишние поля, не-UUID);
 //   * запись (ячейка, смены, перенос, отмена) только у архитектора и совета; посторонний получает 403 и
 //     запись в access_log; отозванная роль совета перестаёт действовать сразу, не дожидаясь токена;
-//   * ошибки ядра доходят как 409: пересечение смен, пятая смена за сутки, устаревшая версия ростера,
-//     один участник в двух пересекающихся сменах, изменение ростера отменённой смены;
+//   * сетка слотов: интервал вне слотов (в том числе «пятая смена») отвергается как 422;
+//   * ошибки ядра доходят как 409: занятый слот, устаревшая версия ростера, один участник в двух
+//     сменах одного слота, изменение ростера отменённой смены;
 //   * чтение: архитектор, совет и участник ростера (в том числе прежних версий); посторонний 403;
 //     участник видит в ячейке только смены своих ростеров;
 //   * подтверждение: только координатор версии; повтор безопасен;
@@ -178,13 +179,15 @@ async function scenario(archPhone: string, archPassword: string): Promise<void> 
   const sA = await mkShift(archToken, cell, dayN(0), '00:00', '04:00');
   expectStatus('2c. смена A (00:00–04:00) создана 201', sA, 201);
   const shiftA: string = sA.data.id;
-  expectStatus('2d. пересекающаяся смена той же ячейки 409', await mkShift(archToken, cell, dayN(0), '03:00', '05:00'), 409);
+  expectStatus('2d. интервал вне сетки слотов отвергнут 422 (смена обязана занимать слот 00–04, 06–10, 12–16 или 18–22 UTC)', await mkShift(archToken, cell, dayN(0), '03:00', '05:00'), 422);
+  expectStatus('2d2. занятый слот той же ячейки 409', await mkShift(archToken, cell, dayN(0), '00:00', '04:00'), 409);
   const sB = await mkShift(archToken, cell, dayN(0), '06:00', '10:00');
-  expectStatus('2e. смежная/следующая смена B (06:00–10:00) создана 201', sB, 201);
+  expectStatus('2e. соседний слот B (06:00–10:00) создан 201', sB, 201);
   const shiftB: string = sB.data.id;
   expectStatus('2f. смена C создана 201', await mkShift(archToken, cell, dayN(0), '12:00', '16:00'), 201);
   expectStatus('2g. смена D создана 201 (четвёртая за сутки)', await mkShift(archToken, cell, dayN(0), '18:00', '22:00'), 201);
-  expectStatus('2h. пятая смена за сутки 409', await mkShift(archToken, cell, dayN(0), '22:00', '23:00'), 409);
+  expectStatus('2h. пятой смены в сутках нет: интервал вне сетки отвергнут 422', await mkShift(archToken, cell, dayN(0), '22:00', '23:00'), 422);
+  expectStatus('2h2. все слоты суток заняты: повтор слота 409 (лимит суток)', await mkShift(archToken, cell, dayN(0), '18:00', '22:00'), 409);
   const sGet = await api(archToken, 'GET', `/shifts/${shiftA}`);
   eq('2i. чтение смены: интервал и статус', [sGet.status, sGet.data.startsAt, sGet.data.status], [200, `${dayN(0)}T00:00:00.000Z`, 'planned']);
   const r1 = await api(archToken, 'GET', `/shifts/${shiftA}/roster`);
@@ -195,7 +198,7 @@ async function scenario(archPhone: string, archPassword: string): Promise<void> 
   expectStatus('3a. посторонний не создаёт ячейку 403', await api(tok['outsider']!, 'POST', '/work-cells', { task_id: taskId }), 403);
   expectStatus('3b. посторонний не создаёт смену 403', await mkShift(tok['outsider']!, cell, dayN(1), '00:00', '04:00'), 403);
   expectStatus('3c. посторонний не переносит смену 403',
-    await api(tok['outsider']!, 'PATCH', `/shifts/${shiftB}`, { starts_at: at(dayN(0), '07:00'), ends_at: at(dayN(0), '11:00'), reason: 'x' }), 403);
+    await api(tok['outsider']!, 'PATCH', `/shifts/${shiftB}`, { starts_at: at(dayN(0), '12:00'), ends_at: at(dayN(0), '16:00'), reason: 'x' }), 403);
   expectStatus('3d. посторонний не отменяет смену 403', await api(tok['outsider']!, 'POST', `/shifts/${shiftB}/cancel`, { reason: 'x' }), 403);
   expectStatus('3e. посторонний не читает смену 403', await api(tok['outsider']!, 'GET', `/shifts/${shiftA}`), 403);
   expectStatus('3f. посторонний не читает ростер 403', await api(tok['outsider']!, 'GET', `/shifts/${shiftA}/roster`), 403);
@@ -211,8 +214,9 @@ async function scenario(archPhone: string, archPassword: string): Promise<void> 
   const sCouncil = await mkShift(tok['council']!, cell, dayN(1), '00:00', '04:00');
   expectStatus('4a. член совета создаёт смену 201', sCouncil, 201);
   const shiftC: string = sCouncil.data.id;
-  const resch = await api(tok['council']!, 'PATCH', `/shifts/${shiftC}`, { starts_at: at(dayN(1), '01:00'), ends_at: at(dayN(1), '05:00'), reason: 'перенос' });
-  eq('4b. член совета переносит смену', [resch.status, resch.data.startsAt], [200, `${dayN(1)}T01:00:00.000Z`]);
+  expectStatus('4a2. перенос вне сетки отвергнут 422: сдвиг на час невозможен', await api(tok['council']!, 'PATCH', `/shifts/${shiftC}`, { starts_at: at(dayN(1), '01:00'), ends_at: at(dayN(1), '05:00'), reason: 'сдвиг' }), 422);
+  const resch = await api(tok['council']!, 'PATCH', `/shifts/${shiftC}`, { starts_at: at(dayN(1), '06:00'), ends_at: at(dayN(1), '10:00'), reason: 'перенос' });
+  eq('4b. член совета переносит смену в соседний слот', [resch.status, resch.data.startsAt], [200, `${dayN(1)}T06:00:00.000Z`]);
   const hist = await api(archToken, 'GET', `/shifts/${shiftC}/history`);
   eq('4c. история смены: создана, перенесена', [hist.status, hist.data.data?.map((e: Json) => e.type ?? e.eventType)], [200, ['created', 'rescheduled']]);
 
@@ -301,8 +305,8 @@ async function scenario(archPhone: string, archPassword: string): Promise<void> 
   // ── 9. Один участник в двух пересекающихся сменах ────────────────────
   const cell2Res = await api(archToken, 'POST', '/work-cells', { task_id: taskId });
   const cell2: string = cell2Res.data.id;
-  const sOverlap = await mkShift(archToken, cell2, dayN(0), '02:00', '06:00');
-  expectStatus('9a. смена другой ячейки, пересекающая A, создана 201', sOverlap, 201);
+  const sOverlap = await mkShift(archToken, cell2, dayN(0), '00:00', '04:00');
+  expectStatus('9a. смена другой ячейки в том же слоте, что и A, создана 201', sOverlap, 201);
   expectStatus('9b. участник смены A не ставится в пересекающуюся смену 409',
     await api(archToken, 'POST', `/shifts/${sOverlap.data.id}/roster/changes`, { expected_version: 1, reason: 'x', changes: [{ position: 'worker_1', participant_id: P['w2']!.id }] }), 409);
 
@@ -335,7 +339,7 @@ async function scenario(archPhone: string, archPassword: string): Promise<void> 
   const canc2 = await api(tok['council']!, 'POST', `/shifts/${shiftB}/cancel`, { reason: 'повтор' });
   eq('11b. повторная отмена безопасна', [canc2.status, canc2.data.status], [200, 'cancelled']);
   expectStatus('11c. отменённую смену не переносят 409',
-    await api(archToken, 'PATCH', `/shifts/${shiftB}`, { starts_at: at(dayN(0), '07:00'), ends_at: at(dayN(0), '11:00'), reason: 'x' }), 409);
+    await api(archToken, 'PATCH', `/shifts/${shiftB}`, { starts_at: at(dayN(0), '12:00'), ends_at: at(dayN(0), '16:00'), reason: 'x' }), 409);
   expectStatus('11d. состав отменённой смены не меняют (даже архитектор) 409',
     await api(archToken, 'POST', `/shifts/${shiftB}/roster/changes`, { expected_version: 1, reason: 'x', changes: [{ position: 'worker_1', participant_id: P['w1']!.id }] }), 409);
   const listNoCancelled = await api(archToken, 'GET', `/work-cells/${cell}/shifts`);
