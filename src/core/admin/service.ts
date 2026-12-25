@@ -547,6 +547,7 @@ async function seedRoles(): Promise<number> {
     CROSS JOIN (VALUES
       ('COUNCIL_MEMBER', 'temporary', 180,  2,    180,  '["LIAISON","OPERATOR","GATEWAY_COUNCIL"]'),
       ('OTC',            'temporary', 180,  1,    180,  '["COUNCIL_MEMBER","OPERATOR"]'),
+      ('COORDINATOR',    'temporary', 7,    NULL, NULL, '[]'),
       ('LIAISON',        'temporary', 365,  2,    365,  '["COUNCIL_MEMBER","OTC","OPERATOR"]'),
       ('VERIFIER',       'temporary', 365,  2,    365,  '[]'),
       ('BALANCER',       'temporary', 365,  2,    365,  '["OPERATOR"]'),

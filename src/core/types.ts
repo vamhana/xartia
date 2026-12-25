@@ -67,7 +67,7 @@ export type FlowType =
   | 'cross_direction';
 
 // Мандаты (I.1.7)
-export type MandateStatus = 'active' | 'expired' | 'revoked';
+export type MandateStatus = 'proposed' | 'active' | 'expired' | 'revoked';
 export type DelegationStatus = 'active' | 'revoked' | 'expired';
 export type RotationStatus = 'scheduled' | 'executed' | 'cancelled';
 

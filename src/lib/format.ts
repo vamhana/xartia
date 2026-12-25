@@ -133,6 +133,7 @@ export function formatPriority(p: Priority): string {
 const ROLE_LABELS: Record<Role, string> = {
   [Role.FIRST_ARCHITECT]: 'Первый Архитектор',
   [Role.COUNCIL_MEMBER]: 'Совет направления',
+  [Role.COORDINATOR]: 'Координатор',
   [Role.OTC]: 'ОТК',
   [Role.KEEPER]: 'Хранитель',
   [Role.LIAISON]: 'Связной',
