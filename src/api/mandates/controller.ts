@@ -39,7 +39,7 @@ const listQuery = z.object({
   function: z.string().optional(),
   direction_id: uuidSchema.optional(),
   holder_id: uuidSchema.optional(),
-  status: z.enum(['active', 'expired', 'revoked']).optional(),
+  status: z.enum(['proposed', 'active', 'expired', 'revoked']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   per_page: z.coerce.number().int().min(1).max(200).default(50),
 });

@@ -455,6 +455,7 @@
 - **`DELETE /delegations/:id`**: `revokeDelegationService(params.id, auth.participantId)` → 204.
 - **Порядок preHandler**: `authMiddleware` → (опц. `writeLimit` для мутаций) → (опц. `requireRight`) → (опц. `validateParams`/`validateQuery`/`validateBody`). |
 |Примечания:
+фильтр списка мандатов принимает статус `proposed`.
 РЕАЛИЗОВАНО: 11 эндпоинтов, **7 Zod-схем** (было 6 — добавлен `revokeQuerySchema`), `writeLimit` на всех мутациях, `uuidIdParams` из L.0.01.03.
 СВЕРХ СТАРОЙ СПЕКИ (v0.0.03):
 - **Rate-limit (`api.write`) на всех мутациях**: `writeLimit` — `rateLimit({ config: mustGetLimit('api.write') })`. Применяется на POST /mandates, /rotate, DELETE /mandates, POST /delegations, DELETE /delegations, POST /process-expired.
@@ -3672,6 +3673,7 @@
 - **`ROLE_PRIORITY`** — baseline: FIRST_ARCHITECT 100, COUNCIL_MEMBER 90, PROTOCOL_COUNCIL 85, GATEWAY_COUNCIL 80, SEMANTIC_GUARDIAN 75, VERIFIER/BALANCER 70, OTC/LIAISON 65, KEEPER/PSY/JUSTICE/MASTER 60, OBLIVION/NOOLOG 55, OPERATOR/AGGREGATOR/GUARANTOR 50, EXTERNAL_WITNESS/INTEGRATOR 45, JURY/ARBITRATOR/PIONEER 40, EXPANSIONIST 35, ASSOCIATED 20, OUTSIDE_TRUST/PAUSED/REMOTE 5.
 - **`pickPrimaryRole`** — `reduce` по `getRolePriority`; при равенстве — первый в порядке массива. `[]` → `null`. |
 |Примечания:
+добавлена: роль `COORDINATOR` (недельный мандат) во все четыре таблицы политик: иерархия (выдают архитектор и совет), конфликты (пусто), приоритет (60), срок (7 суток, без лимита сроков, `cooldownDays: null`).
 РЕАЛИЗОВАНО: 28 ролей, 4 словаря, 6 функций.
 СВЕРХ СТАРОЙ СПЕКИ (v0.0.11): добавлены `ROLE_PRIORITY` и `pickPrimaryRole` — детерминированный выбор старшей роли. Причина: `JWT.primaryRole` должен быть стабильным (порядок ролей в массиве `getEffectiveRoles` может меняться).
 СВЯЗЬ С C.0.01.06 (rights.ts): права выдаются по роли; `FALLBACK_PERMISSIONS` определяет дефолтные права для `COUNCIL_MEMBER` (включая `recovery_request:A`).
@@ -3826,6 +3828,7 @@
 - `Paginated<T>` / `ApiResponse<T>` — generic-обёртки для контроллеров; `audit_id` — обязателен (каждый ответ сопровождается записью аудита).
 - `RightAction`/`RightScope` — соответствуют матрице прав (I.1.10). |
 |Примечания:
+`MandateStatus` получил значение `proposed`
 РЕАЛИЗОВАНО: 33 строковых литерал-типа + 2 generic-обёртки.
 СВЕРХ СТАРОЙ СПЕКИ (v0.0.11): **`RightAction` / `RightScope`** — вынесены в core/types (было в rights.ts как `type`); **`Paginated<T>` / `ApiResponse<T>`** — универсальные обёртки (было: каждый контроллер возвращал свой shape).
 СВЯЗЬ С C.0.01.06 (rights): `RightAction`/`RightScope` — основа матрицы прав.
@@ -4590,7 +4593,6 @@
 |C.0.04.16|Core|WorkCells/ShiftRules|TypeScript|src/core/work-cells/shift-rules.ts|C.0.01.02|v.0.0.01|Draft|C.0.04.17, C.0.04.18, C.0.04.19, C.0.04.20|
 |Описание: Чистые (без БД) правила смен рабочей ячейки. Смена это абсолютный интервал `[start, end)` и обязана занимать один из четырёх слотов суток UTC (решение владельца D1, миграция 080): `SHIFT_SLOT_START_HOURS_UTC` (00, 06, 12, 18), `SHIFT_SLOT_HOURS = 4`, `slotOf` (номер слота 1–4 или `null`), `slotInterval` (интервал слота выбранных суток), `assertOnSlotGrid`. `parseInstant` принимает только ISO 8601 с явным смещением (`Z` или ±hh:mm) и проверяет календарную корректность, «наивное» время отвергается; `parseShiftInterval` требует начало раньше конца и слот (нарушение даёт `ValidationError`, 422); `intervalsOverlap` для полуинтервала; `utcDayOf` и `MAX_SHIFTS_PER_UTC_DAY = 4` повторяют правило БД (тест сверяет их с миграциями 077 и 080); `requireText`, `requireUuid`; тип `ShiftConflictReason` (**12 машинных причин** конфликтов миграций 077–080, включая `shift_not_on_slot_grid`) и `mapShiftDbError`, который переводит ошибки БД в `ConflictError` с `details.reason`. |
 
-
 |C.0.04.17|Core|WorkCells/Service|TypeScript|src/core/work-cells/service.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.20|v.0.0.01|Draft|A.1.49.01|
 |Описание: Сервис рабочих ячеек и смен (миграция 077). 9 функций: createWorkCell, getWorkCell, listWorkCells (ячейки задачи от старой к новой), createShift (в той же транзакции создаёт версию 1 ростера с шестью пустыми позициями), rescheduleShift, cancelShift, getShift, listShifts (окно from и to, includeCancelled), getShiftHistory. Повторный перенос на тот же интервал и повторная отмена не создают новых событий. Каждая функция принимает необязательный ctx.client (работа внутри транзакции вызывающего, смоуки откатывают её). Права доступа сервис не проверяет: их проверяет слой API (A.1.49.*), а автор и основание записываются как факты. |
 
@@ -4647,6 +4649,7 @@
 - **`rotate`** — `status !== 'active'` → `ConflictError`; `termDays = policy?.termDays ?? 365`; `old.status='expired'`, `next.id=crypto.randomUUID()`, `next.expiresAt=now+termDays`.
 - **`getTermPolicy`** — fallback 365/1/365 для не-Role. |
 |Примечания:
+`Mandate` получил `validFrom`, `acceptedAt`, `offerExpiresAt`; `revoke` допускает отзыв предложения (`proposed`); `getTermPolicy` сохраняет `null` («без лимита», «без cooldown») вместо подмены числом.
 РЕАЛИЗОВАНО: 3 интерфейса, 8 функций.
 СВЕРХ СТАРОЙ СПЕКИ (v0.0.11): **`calculateCooldown`** — новая функция. Причина: cooldown — отдельная сущность (I.4.1.8: холодный период = сроку мандата); раньше cooldown создавался только через ротацию/отзыв в сервисе. Также **`policy.cooldownDays === null` → не создавать cooldown** (явный null ≠ отсутствие политики).
 СВЯЗЬ С C.0.01.01 (roles): `ROLE_MAX_TERMS` и `ROLE_CONFLICTS` — источник правды для политики; entity не дублирует.
@@ -4714,6 +4717,7 @@
 - **`delegateService`** — проверка активного мандата у requesterId по function (`expires_at > now`) → валидация `validTo > validFrom` → INSERT delegations → audit → SELECT для возврата.
 - **`revokeDelegationService`** — SELECT → NotFound / Conflict (не active) / Conflict (не from_id) → UPDATE `status='revoked', revoked_at=now(), revoked_by=requesterId` → audit. |
 |Примечания:
+выдача, ротация и отзыв идут в транзакции под блокировкой держателя; ротация проверяет преемника, переносит `scope` и `conditions`, выдающим становится ротирующий; запись истории в `mandate_events`; общий путь закрыт для Coordinator (выдача, ротация, делегирование); `processExpired` закрывает просроченные предложения (`lapsed`) и возвращает `lapsed`; добавить зависимость `C.0.05.03`.
 РЕАЛИЗОВАНО: 13 функций, 2 интерфейса (1 private), 1 private rowToDelegation, 1 экспорт для тестов.
 СВЕРХ СТАРОЙ СПЕКИ (v0.0.11): **`processExpired`** — batch-обработка (LIMIT 500, инвалидация матрицы прав один раз в конце). Раньше ротация была только по одной. **`revokeDelegationService`** — проверка «только делегирующий»; раньше — любой админ.
 СВЯЗЬ С C.0.05.01 (entity): `createMandate`, `revoke`, `rotate`, `calculateCooldown`, `hasConflict`, `validateTerm` — вся логика политики в entity; сервис — только оркестрация + БД.
@@ -4737,6 +4741,24 @@
 - **`invalidateRbacCache`** — вызывается для holder и successor; но если у holder'а ещё есть другие active-мандаты — кэш сбрасывается зря.
 - **`invalidateRightsMatrixCache`** — глобальный сброс после каждой мутации; при частых create/rotate — матрица постоянно строится заново. |
 |ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.12 test-mandates.ts (прямо); I.9.04.61 test-delegation.ts (delegate/revoke). |
+
+|C.0.05.03|Core|Mandates/Lifecycle|TypeScript|src/core/mandates/lifecycle.ts|C.0.01.02, C.0.01.04, C.0.05.01|v.0.0.01|Draft|C.0.05.02, C.0.05.06|
+|Описание: Общие помощники жизненного цикла мандата: `isCoordinatorFunction` (в любом регистре и с пробелами), `lockMandateHolder` (транзакционная advisory-блокировка по держателю: все выдачи, принятия и ротации одного участника идут по очереди; закрывает гонку выдачи, воспроизведённую в preflight Фазы 3, 5–8 мандатов при лимите одного), `assertCanHold` (единые проверки допуска: конфликты ролей, лимит одновременно активных сроков, cooldown ротации), `recordMandateEvent` и `MANDATE_EVENT_TYPES` (список совпадает с CHECK миграции 082, тест сверяет). |
+
+|C.0.05.04|Core|Mandates/EligibilityContract|TypeScript|src/core/mandates/coordinator-eligibility-contract.ts|C.0.01.04, C.0.05.05|v.0.0.01|Draft|C.0.05.06|
+|Описание: Контракт проверки пригодности координатора (eligibility gate, phase-3-domain-decisions.md §3.6): семь статусов `EligibilityStatus` (eligible, ineligible, needs_review, stale, scope_mismatch, conflict, load_exceeded), `EligibilityDecision` (все причины и снимок оснований для истории) и интерфейс `CoordinatorEligibilityGate`. Единственная боевая реализация до этапа 4 это `closedEligibilityGate`: всегда `needs_review` с причиной `eligibility_gate_not_implemented`, поэтому выдать мандат в обход проверки нельзя. |
+
+|C.0.05.05|Core|Mandates/CoordinatorScope|TypeScript|src/core/mandates/coordinator-mandate-scope.ts|C.0.01.02, C.0.01.04|v.0.0.01|Draft|C.0.05.04, C.0.05.06|
+|Описание: Область недельного мандата Coordinator (`CoordinatorMandateScope`, версия 1): направление, зона и ячейки (прежние и рабочие). `parseCoordinatorMandateScope` отвергает пустую область (она не означает «всё»), неизвестные поля, чужую версию, повторы, не UUID и пустую или слишком длинную зону; идентификаторы приводятся к нижнему регистру. Чистый модуль без БД. |
+
+|C.0.05.06|Core|Mandates/CoordinatorMandate|TypeScript|src/core/mandates/coordinator-mandate.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.01.06, C.0.04.16, C.0.05.01, C.0.05.02, C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, L.0.01.01, L.0.01.09, S.0.01.03|v.0.0.01|Draft|—|
+|Описание: Жизненный цикл недельного мандата Coordinator. **3 функции**: `proposeCoordinatorMandate` (предложение со сроком ответа, мандат `proposed` прав не даёт; пригодность проверяет gate, переданный зависимостью, по умолчанию закрытый; снимок решения пишется в событие `proposed`), `acceptCoordinatorMandate` (только адресат; заново проверяются допуск и пригодность; один момент принятия для `accepted_at`, `valid_from` и `expires_at` = принятие плюс 168 часов), `declineCoordinatorMandate` (статус `revoked`, событие `declined`, cooldown нет). Всё под блокировкой держателя; второе открытое предложение отклоняется уникальным индексом (`coordinator_mandate_already_open`). Просроченное предложение закрывает `processExpired` событием `lapsed`. Права выдающего проверяет слой API. |
+
+|C.0.05.07|Core|Mandates/CoordinatorRules|TypeScript|src/core/mandates/coordinator-mandate-rules.ts|—|v.0.0.01|Draft|C.0.05.06|
+|Описание: Чистые правила недельного мандата Coordinator без БД и Redis: `COORDINATOR_TERM_HOURS = 168` (контракт v0.2, §18.1 ТЗ Фазы 3) и `coordinatorTermEnd`. Тест сверяет константу с ограничением `mandates_coordinator_shape` миграции 082. |
+
+|C.0.05.08|Test|Mandates/CoordinatorMandate|TypeScript|src/core/mandates/coordinator-mandate.test.ts|C.0.01.01, C.0.01.02, C.0.05.01, C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, D.2.01.81, D.2.01.82|v.0.0.01|Draft|C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, D.2.01.81, D.2.01.82|
+|Описание: Unit-тесты мандата Coordinator (**17 тестов**): роль во всех четырёх таблицах политик, выдавать вправе только архитектор и совет, новых запретов на совмещение нет, лимита сроков нет, cooldown отключён явным `null` (а не fallback на 365 дней), срок ровно 168 часов, разбор области (все отказы), закрытая проверка пригодности, сверка с текстом миграций 081 и 082 (статус и колонки, список событий, ограничение формы, уникальный индекс, защита истории, отзыв прежних мандатов). Проверены мутациями. |
 
 |C.0.06.01|CORE|Plans|TypeScript|src/core/plans/entity.ts|C.0.01.02, C.0.01.04|v.0.0.1|Draft|-|
 |Описание: **Доменная сущность План реализации.** Содержит задачи, сроки, критерии. Кризисный (`type='crisis'`) и ПТТ (`type='dissident'`) имеют расширенные поля. `Plan` — id/externalId/type/title/expectedResult/leadDirectionId/signalId/curatorId/status/criteria/checkpoints/stopConditions/approvedBy/approvedAt. Жизненный цикл: `draft → approved → in_progress → completed/cancelled`. `createPlan` валидирует title, expectedResult; для `crisis` требует `criteria.scenario` (сценарий мобилизации). `canBeApproved`/`approvePlan`/`activatePlan` — переходы статусов. `formatPlanExternalId(date, number)` — `PLAN-YYYY-MM-DD-NNN`. |
@@ -9566,6 +9588,7 @@
 - **`listMandatesAdmin`** — пагинация ≤200; 4 фильтра; COUNT + SELECT JOIN participants (holder, grantedBy), directions; `daysLeft` (для active — `Math.ceil((expires_at - now) / 86400000)`).
 - **`listLogsRich`** — пагинация ≤200; окно 24ч (`created_at >= now-24h`); 3 фильтра (actorId null|UUID, entityType, entityId); COUNT + SELECT JOIN participants (actor), participants (entity, только если `entity_type='participant'`); `host(ip)`. |
 |Примечания:
+сид ролей: строка `COORDINATOR` (temporary, 7 суток, без лимита сроков и cooldown).
 РЕАЛИЗОВАНО: 21 публичная функция + ~10 private (`seedOne`, `seedDirections`, `seedRoles`, `seedInterviewQuestions`, `seedWidgets`, `seedPanels`, `seedProductPanels`, `seedContainers`, `seedRightsMatrix`, `getFirstArchitectId`) + 1 константа (`ALLOWED_CACHE_PREFIXES`) + 3 типа + 4 интерфейса (`RecoveryQueueFilter`, `SeedResult`, `AdminParticipantFilter`/`Row`/`UpdateInput`, `AdminMandateFilter`/`Row`, `AdminLogFilter`/`Row`).
 СВЕРХ СТАРОЙ СПЕКИ (v0.0.11): **`listRecoveryQueue`** (recovery-очередь для Совета/Архитектора, токен не возвращается — только hash); **`getDashboard` — `recoveryPending`**; **`invalidateAllCaches` — `ALLOWED_CACHE_PREFIXES`** (безопасные префиксы, не трогает session/blacklist/idempotency); **`seedTemplates` / `seedPanels` / `seedProductPanels`** — идемпотентный seed на чистой установке; **`delegate` / `rotate`** — обёртки над C.0.05.02 с доп. проверками (`holderId !== requesterId`, `successorId !== holder`); **`listParticipantsAdmin` / `getParticipantAdmin` / `updateParticipantAdmin`** — админ-CRUD участников (запрет правки Первого Архитектора); **`listMandatesAdmin` / `listLogsRich`** — «богатые» списки с JOIN (имена вместо UUID).
 СВЯЗЬ С C.0.35.01 (entity): 6 типов; `assertArchitect` — не вызывается в service (проверка в контроллере через `requireArchitect`); `validateBootstrapInput` — не вызывается (bootstrap — в A.1.35.01).
@@ -14088,6 +14111,12 @@
 |D.2.01.80|DB|Migration|SQL|db/migrations/080_shift_slot_grid.sql|D.2.01.77|v.0.0.01|Draft|C.0.04.16, C.0.04.21, I.9.09.59|
 |Описание: Фаза 2.1 (решение владельца D1 от 2026-12-19): сетка фиксированных смен. Ограничение `shifts_slot_grid` на `shifts`: неотменённая смена занимает один из четырёх слотов суток UTC, начало ровно в 00, 06, 12 или 18 часов (минуты и секунды нулевые), длительность 4 часа; двухчасовой переход между слотами получается сам, пятого слота в сутках нет, триггер лимита (077) и `EXCLUDE` остаются второй линией защиты. Ограничение добавляется `NOT VALID`: защищает все новые и изменяемые строки, старые не проверяет, поэтому миграция не падает на данных с произвольными интервалами; затем пробует `VALIDATE` и при неудаче только предупреждает (запрос нарушителей приведён в заголовке). Отменённые смены из проверки исключены: PostgreSQL проверяет `CHECK` у любой обновляемой строки, и иначе старую смену вне сетки нельзя было бы даже отменить. Выражение использует только неизменяемые операции (`AT TIME ZONE 'UTC'`, разность `timestamptz`). Проверена на БД со сменами вне сетки: отказы для новых смен вне сетки, неверной длины и с минутами, отмена старой смены, успешный `VALIDATE` после уборки. |
 
+|D.2.01.81|DB|Migration|SQL|db/migrations/081_mandate_proposals.sql|—|v.0.0.01|Draft|C.0.05.02, C.0.05.06, D.2.01.82|
+|Описание: Фаза 3, этап 3 (решение владельца D3): предложение и принятие мандата. Значение `proposed` в `mandate_status_enum` и три необязательные колонки `mandates`: `valid_from` (начало действия, для Coordinator равно `accepted_at`), `accepted_at` (когда участник принял предложение) и `offer_expires_at` (до какого момента предложение можно принять; срок задаёт выдающий, числа по умолчанию ТЗ не называет). Отказ и непринятие по сроку не вводят новых статусов: отказ это `revoked`, просроченное предложение это `expired`, различие хранится в событии истории (082). Значение enum и его использование в одной транзакции нельзя, поэтому ограничения и индексы вынесены в 082. Прежние мандаты не затрагиваются: у них новые колонки `NULL`. |
+
+|D.2.01.82|DB|Migration|SQL|db/migrations/082_mandate_events_and_coordinator_guards.sql|D.2.01.81|v.0.0.01|Draft|C.0.05.02, C.0.05.03, C.0.05.06|
+|Описание: Фаза 3, этап 3: история мандата и защита мандата Coordinator на уровне БД. Таблица `mandate_events` (**8 типов событий**: created, proposed, accepted, declined, lapsed, expired, revoked, rotated): событие существующего мандата нельзя изменить или удалить, таблицу нельзя очистить, история уходит только вместе с мандатом (`ON DELETE CASCADE`, как `rotations`; на этом держатся около 25 прежних тестов с очисткой); `actor_id` без внешнего ключа, `NULL` это системное действие. Прежние активные мандаты `COORDINATOR`, выданные общим путём (силы не имели), отзываются с событием. Ограничение `mandates_coordinator_shape`: предложение со сроком ответа, либо принятый мандат (`valid_from = accepted_at`, срок ровно 168 часов), либо закрытая запись. Уникальный индекс `uq_mandates_coordinator_open`: не более одного мандата `active` или `proposed` на участника. Проверена с нуля на чистой БД (81 миграция). |
+
 |F.4.01.01|Frontend|App|React|src/web/App.tsx|F.4.01.02, F.4.01.03, F.4.01.04, F.4.99.09, F.4.99.11, F.4.99.12, F.4.99.13, F.4.99.17, F.4.04.01, F.4.04.02–07, **F.4.04.10**, F.4.02.15, F.4.02.17, F.4.02.24|v.0.0.06|Draft|—|
 |Описание: Точка входа web-приложения. QueryClientProvider + BrowserRouter. Все защищённые маршруты — RequireAuth + Layout. Вложенная группа `/admin` с **7 дочерними роутами** (WebhooksPage добавлена). **Добавлены маршруты `/psy`, `/chat`, `/automation`, `/quanta`**. Корень `/` редиректит на `/workspace`. Публичные: /login, /register, /waiting/:request_id. |
 |Публичный API:
@@ -16735,7 +16764,7 @@
 |2026-10-24: список участников прокручивается отдельно от карточки (listScroll, overflowY: auto) — при сотне строк нижние строки и пагинация были недоступны. Добавлена dev-кнопка «Войти как» (A.1.39.01) с сохранением своей сессии.
 
 |F.4.04.04|Web|Admin Mandates|TypeScript|src/web/pages/admin/MandatesPage.tsx|F.4.99.02, F.4.99.03, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.20, F.4.99.12, F.4.04.09|v.0.0.01|Draft|F.4.01.01, F.4.04.01, A.1.35.01, A.1.05.01|
-|Описание: Мандаты — список + фильтры (function/status/direction_id/holder_id) + создание (CreateMandateModal → POST /admin/delegate) + side panel с ротацией (POST /mandates/:id/rotate) и отзывом (DELETE /mandates/:id?reason=…). Состояние в URL: function/status/direction_id/holder_id/page/selected. Использует ParticipantPicker (F.4.04.09).|
+|Описание: Мандаты — список + фильтры (function/status/direction_id/holder_id) + создание (CreateMandateModal → POST /admin/delegate) + side panel с ротацией (POST /mandates/:id/rotate) и отзывом (DELETE /mandates/:id?reason=…). Состояние в URL: function/status/direction_id/holder_id/page/selected. Использует ParticipantPicker (F.4.04.09).статус «Предложен» и подпись функции «Координатор».|
 |Публичный API:
 - `export function MandatesPage(): ReactElement`.
 - `export default MandatesPage`.
@@ -20649,6 +20678,7 @@
 |2026-10-24: добавлен сервис minio (bitnami/minio, MINIO_DEFAULT_BUCKETS=charter-media,charter-archive,charter-gateway) и шаг «Базовые справочники» (I.9.02.19). Без хранилища smoke-тест задач падал на «Артефакт не сохранился»: S3-хранилище — обязательная часть контура отчёта.
 |2026-10-24 (minio): хранилище поднимается шагом docker run coollabsio/minio (образ minio/minio недоступен на Docker Hub, quay.io требует авторизацию), бакеты создаёт I.9.02.20. Первая попытка через services с bitnami/minio падала: образа больше нет в Docker Hub.
 |2026-10-24 (диагностика): каждый smoke-шаг пишет вывод в /tmp/smoke-*.log (tee + pipefail), а при падении строки ✗ публикуются аннотацией check-run — логи джоба требуют токена (403), аннотации читаются публичным API.
+файл `coordinator-mandate.test.ts` в команде unit и шаг «Smoke — мандат Coordinator (миграции 081, 082)
 
 |I.2.01.01|Infra|Monitoring|YAML|monitoring/prometheus.yml|I.5.07.01|v.0.0.01|Draft|—|
 |Описание: Prometheus конфиг. Сбор метрик со всех сервисов. Scrape интервалы. Service discovery через K8s.
@@ -32845,7 +32875,10 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 |Описание: Smoke API рабочих ячеек по HTTP на настоящем сервере и Postgres, **85 проверок**: аутентификация и валидация входа; запись только у архитектора и совета, в том числе после отзыва роли совета при ещё действующем токене; 403 с записью в `access_log`; интервал вне сетки слотов как 422 (в том числе «пятая смена» и перенос со сдвигом на час), ошибки ядра как 409 (занятый слот, лимит суток, устаревшая версия, участник в двух сменах одного слота, отменённая смена); чтение участником ростера и фильтры смен и ячеек; подтверждение только координатором, повтор безопасен; координатор меняет и освобождает рабочие позиции (болезнь, ЧП), но не позицию координатора; права проверяются по `expected_version`; `/me/assignments`, состав на момент времени, справка о покрытии плана, список ячеек задачи; прежние `cells` не затронуты. Перезапускаем без очистки (участники `smoke-wcapi-N`). Проверен 10 мутациями. |
 
 |I.9.09.62|Script|WorkCells/CleanupSmoke|SQL|scripts/cleanup-work-cells-smoke.sql|D.2.01.77, D.2.01.78|v.0.0.01|Draft|I.9.09.59, I.9.09.60, I.9.09.61|
-|Описание: Разовая уборка следов смоуков I.9.09.59, I.9.09.60 и I.9.09.61, только под суперпользователем (файл сам откажется иначе). Удаляет строки с маркерами: задачи с описанием smoke-work-cells, smoke-roster и smoke-wcapi и всё, что на них опирается (рабочие ячейки, смены, события, версии ростера, позиции, подтверждения), участников smoke-roster-% и фикстурные атомы CYB.ATOM.92xx. Если на участников смоука ссылаются строки вне маркированных смен, останавливается, ничего не удалив. Участники smoke-wcapi-N остаются. Не запускать на production. |
+|Описание: Разовая уборка следов смоуков I.9.09.59, I.9.09.60 и I.9.09.61, только под суперпользователем (файл сам откажется иначе). Удаляет строки с маркерами: задачи с описанием smoke-work-cells, smoke-roster и smoke-wcapi и всё, что на них опирается (рабочие ячейки, смены, события, версии ростера, позиции, подтверждения), участников smoke-roster-% и фикстурные атомы CYB.ATOM.92xx. Если на участников смоука ссылаются строки вне маркированных смен, останавливается, ничего не удалив. Участники smoke-wcapi-N остаются. Не запускать на production. уборка мандатов, ротаций и cooldown смоука `test-coordinator-mandates.ts` (участники `smoke-cm-…` остаются). |
+
+|I.9.09.63|Test|Mandates/SmokeCoordinator|TypeScript|scripts/test-coordinator-mandates.ts|C.0.01.01, C.0.01.02, C.0.05.01, C.0.05.02, C.0.05.04, C.0.05.06, D.2.01.81, D.2.01.82, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.03|v.0.0.01|Draft|C.0.05.02, C.0.05.06, D.2.01.82|
+|Описание: Smoke мандата Coordinator и выдачи мандатов (миграции 081, 082): прямой DB-скрипт на Postgres и Redis, **67 проверок**. Общий путь выдачи закрыт для Coordinator в любом регистре, делегирование и ротация тоже; предложение без пригодности не создаёт мандат (закрытая проверка и шесть статусов); принятие только адресатом, повторная проверка пригодности, срок ровно 168 часов, роль появляется только после принятия; отказ и отзыв предложения без cooldown; истечение предложения и мандата, повторная обработка не дублирует события; ограничения БД без сервиса (форма мандата, один открытый мандат, защита истории, каскад вместе с мандатом); ротация обычной роли проверяет преемника, переносит scope и conditions; гонки (регрессия дефекта preflight): 5 раундов по 8 параллельных выдач роли с лимитом одного срока дают ровно один мандат, конфликтующие роли не уживаются, параллельные предложения и принятия. Проверен 11 мутациями. Следы остаются (убирает I.9.09.62, участники `smoke-cm-…` остаются). |
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
 |Описание: Единый .gitignore для монорепо XartIA Charter 5.0. Исключает артефакты сборки, секреты, IDE/OS-файлы, локальные docker-тома, terraform/k8s-конфиги, мобильные артефакты и подписи целостности. Обеспечивает обязательное требование «секреты вне git» (I.10.02.01) и оставление .env.example в репозитории как контракта конфигурации.|
@@ -33860,6 +33893,7 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 - `formatDirectionName()` использует `DIRECTION_NAMES` для 1–17.
 - `formatRange()` соединяет числа через `–`.
 |Примечания:
+добавлено-подпись роли «Координатор».
 РЕАЛИЗОВАНО: 12 функций, внутренние словари `STATUS_LABELS`, `PRIORITY_LABELS`, `ROLE_LABELS`, `DIRECTION_NAMES`.
 ЗАЯВЛЕНО И НЕ РЕАЛИЗОВАНО (из старой спеки):
 - `formatDurationMs(ms: number): string` — заявлена в старой спеке, в файле отсутствует. Длительности форматирует `L.0.01.02 date.ts` через `formatDuration()`.
@@ -36050,6 +36084,7 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 - `checkRoleConflict`: getEffectiveRoles ∩ getConflicts(newRole).
 - `listParticipantsWithRole(role, directionId?)`: SELECT из participant_roles JOIN roles.|
 |Примечания:
+мандат Coordinator даёт роль только после принятия (`accepted_at`); начало действия `COALESCE(valid_from, granted_at)`.
 РЕАЛИЗОВАНО: 12 функций, 2 интерфейса, RoleRow.
 СВЕРХ СТАРОЙ СПЕКИ (v.0.0.02):
 - **`getEffectiveRoles` сортирует по убыванию приоритета через `getRolePriority`** (C.0.01.01). Порядок ролей теперь детерминирован — `roles[0]` всегда primaryRole. Техдолг («порядок ролей зависит от порядка выдачи из rbac») закрыт.

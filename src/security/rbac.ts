@@ -96,12 +96,15 @@ async function loadFromDb(participantId: UUID): Promise<RoleAssignment[]> {
             m.function AS role_name,
             m.direction_id,
             m.id AS mandate_id,
-            m.granted_at AS valid_from,
+            COALESCE(m.valid_from, m.granted_at) AS valid_from,
             m.expires_at AS valid_to
        FROM mandates m
       WHERE m.holder_id = $1
         AND m.status = 'active'
-        AND m.expires_at > now()`,
+        AND m.expires_at > now()
+        -- Мандат Coordinator даёт роль только после принятия (Фаза 3): запись без accepted_at, не прошедшая
+        -- предложение, силы не имеет, даже если обошла сервис.
+        AND (m.function <> 'COORDINATOR' OR m.accepted_at IS NOT NULL)`,
     [participantId],
   );
 

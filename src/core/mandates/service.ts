@@ -6,15 +6,18 @@ import { query, queryOne, transaction } from '../../lib/db.js';
 import { newUUID } from '../../lib/id.js';
 import { invalidateCache as invalidateRbacCache } from '../../security/rbac.js';
 import { logAction } from '../audit.js';
-import { NotFoundError, ConflictError, CooldownError } from '../errors.js';
+import { NotFoundError, ConflictError } from '../errors.js';
 import { invalidateRightsMatrixCache } from '../rights.js';
 import type { UUID, MandateStatus } from '../types.js';
 
 import {
-  createMandate, revoke, rotate, calculateCooldown, hasConflict, validateTerm,
+  createMandate, revoke, rotate, calculateCooldown,
   getTermPolicy, isActive,
   type Mandate, type Cooldown, type Delegation,
 } from './entity.js';
+import {
+  assertCanHold, isCoordinatorFunction, lockMandateHolder, recordMandateEvent,
+} from './lifecycle.js';
 
 
 interface MandateRow {
@@ -28,6 +31,9 @@ interface MandateRow {
   status: MandateStatus;
   conditions: Record<string, unknown> | null;
   scope: Record<string, unknown> | null;
+  valid_from: Date | null;
+  accepted_at: Date | null;
+  offer_expires_at: Date | null;
 }
 
 function rowToMandate(row: MandateRow): Mandate {
@@ -42,6 +48,9 @@ function rowToMandate(row: MandateRow): Mandate {
     status: row.status,
     conditions: row.conditions ?? {},
     scope: row.scope ?? {},
+    validFrom: row.valid_from ? row.valid_from.toISOString() : null,
+    acceptedAt: row.accepted_at ? row.accepted_at.toISOString() : null,
+    offerExpiresAt: row.offer_expires_at ? row.offer_expires_at.toISOString() : null,
   };
 }
 
@@ -80,11 +89,12 @@ export async function listMandates(
   params.push(perPage, offset);
   const rows = await query<MandateRow>(
     `SELECT id, function, direction_id, holder_id, granted_by, granted_at,
-            expires_at, status, conditions, scope
+            expires_at, status, conditions, scope,
+            valid_from, accepted_at, offer_expires_at
        FROM mandates
        ${where}
       ORDER BY
-        CASE status WHEN 'active' THEN 1 WHEN 'expired' THEN 2 ELSE 3 END,
+        CASE status WHEN 'active' THEN 1 WHEN 'proposed' THEN 2 WHEN 'expired' THEN 3 ELSE 4 END,
         expires_at ASC
       LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
@@ -96,7 +106,8 @@ export async function listMandates(
 export async function getById(id: UUID): Promise<Mandate> {
   const row = await queryOne<MandateRow>(
     `SELECT id, function, direction_id, holder_id, granted_by, granted_at,
-            expires_at, status, conditions, scope
+            expires_at, status, conditions, scope,
+            valid_from, accepted_at, offer_expires_at
        FROM mandates WHERE id = $1`,
     [id],
   );
@@ -107,7 +118,8 @@ export async function getById(id: UUID): Promise<Mandate> {
 export async function listDue(withinDays: number = 30): Promise<Mandate[]> {
   const rows = await query<MandateRow>(
     `SELECT id, function, direction_id, holder_id, granted_by, granted_at,
-            expires_at, status, conditions, scope
+            expires_at, status, conditions, scope,
+            valid_from, accepted_at, offer_expires_at
        FROM mandates
       WHERE status = 'active'
         AND expires_at <= now() + ($1 || ' days')::interval
@@ -133,40 +145,14 @@ export async function createMandateService(
   input: CreateMandateRequest,
   requesterId: UUID,
 ): Promise<Mandate> {
-  // 1. Проверка конфликтов ролей у holder
-  const activeMandates = await query<{ function: string }>(
-    `SELECT function FROM mandates WHERE holder_id = $1 AND status = 'active'`,
-    [input.holderId],
-  );
-  for (const m of activeMandates) {
-    if (hasConflict(m.function, input.function)) {
-      throw new ConflictError(
-        `Конфликт ролей: ${m.function} ↔ ${input.function}`,
-        { current_function: m.function },
-      );
-    }
+  // Мандат Coordinator выдаётся только предложением с принятием (coordinator-mandate.ts).
+  if (isCoordinatorFunction(input.function)) {
+    throw new ConflictError('Мандат Coordinator выдаётся только предложением и принятием', {
+      reason: 'coordinator_mandate_requires_offer',
+    });
   }
 
-  // 2. Проверка срока
-  const termNumber = activeMandates.filter((m) => m.function === input.function).length + 1;
-  const termCheck = validateTerm(input.function, termNumber);
-  if (!termCheck.valid) {throw new ConflictError(termCheck.reason ?? 'Неверный срок');}
-
-  // 3. Проверка cooldown
-  const cooldownRow = await queryOne<{ valid_to: Date; reason: string }>(
-    `SELECT valid_to, reason FROM cooldowns
-      WHERE participant_id = $1 AND reason LIKE $2 AND valid_to > now()
-      LIMIT 1`,
-    [input.holderId, `rotation:${input.function}%`],
-  );
-  if (cooldownRow) {
-    throw new CooldownError(
-      `Участник в cooldown до ${cooldownRow.valid_to.toISOString()}`,
-      { reason: cooldownRow.reason },
-    );
-  }
-
-  // 4. Создание
+  // Вход проверяется до транзакции.
   const entity = createMandate({
     id: newUUID(),
     function: input.function,
@@ -178,17 +164,27 @@ export async function createMandateService(
     ...(input.scope ? { scope: input.scope } : {}),
   });
 
-  await query(
-    `INSERT INTO mandates
-       (id, function, direction_id, holder_id, granted_by, expires_at, status, conditions, scope)
-     VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)`,
-    [
-      entity.id, entity.function, entity.directionId, entity.holderId,
-      entity.grantedBy, entity.expiresAt,
-      JSON.stringify(entity.conditions ?? {}),
-      JSON.stringify(entity.scope ?? {}),
-    ],
-  );
+  // Проверки допуска (конфликты ролей, лимит сроков, cooldown) и вставка идут одной транзакцией
+  // под блокировкой держателя: иначе параллельные выдачи обходили лимит (воспроизведено в preflight Фазы 3).
+  await transaction(async (client) => {
+    await lockMandateHolder(client, input.holderId);
+    await assertCanHold(client, input.holderId, entity.function);
+    await client.query(
+      `INSERT INTO mandates
+         (id, function, direction_id, holder_id, granted_by, expires_at, status, conditions, scope)
+       VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)`,
+      [
+        entity.id, entity.function, entity.directionId, entity.holderId,
+        entity.grantedBy, entity.expiresAt,
+        JSON.stringify(entity.conditions ?? {}),
+        JSON.stringify(entity.scope ?? {}),
+      ],
+    );
+    await recordMandateEvent(client, {
+      mandateId: entity.id, type: 'created', actorId: requesterId,
+      payload: { function: entity.function, holder_id: entity.holderId, expires_at: entity.expiresAt },
+    });
+  });
 
   await invalidateRbacCache(input.holderId);
   await invalidateRightsMatrixCache();
@@ -210,20 +206,40 @@ export async function rotateMandateService(
   requesterId: UUID,
 ): Promise<{ old: Mandate; next: Mandate }> {
   const m = await getById(mandateId);
+  if (isCoordinatorFunction(m.function)) {
+    throw new ConflictError('Мандат Coordinator не ротируется: нужно новое предложение с принятием', {
+      reason: 'coordinator_rotation_forbidden',
+    });
+  }
   if (m.status !== 'active') {throw new ConflictError(`Мандат ${m.status}`);}
 
-  const { old, next } = rotate(m, successorId);
+  const { old, next: rotated } = rotate(m, successorId);
+  // Выдающим нового мандата считается тот, кто ротирует, а не прежний выдавший.
+  const next: Mandate = { ...rotated, grantedBy: requesterId };
 
   await transaction(async (client) => {
+    await lockMandateHolder(client, successorId);
+    const locked = (await client.query<{ status: string }>(
+      'SELECT status FROM mandates WHERE id = $1 FOR UPDATE', [m.id],
+    )).rows[0];
+    if (!locked || locked.status !== 'active') {
+      throw new ConflictError(`Мандат ${locked?.status ?? 'не найден'}`);
+    }
+    // Преемник проходит те же проверки допуска, что и при обычной выдаче.
+    await assertCanHold(client, successorId, m.function);
+
     await client.query(
       `UPDATE mandates SET status = 'expired' WHERE id = $1`,
       [m.id],
     );
     await client.query(
       `INSERT INTO mandates
-         (id, function, direction_id, holder_id, granted_by, expires_at, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'active')`,
-      [next.id, next.function, next.directionId, next.holderId, next.grantedBy, next.expiresAt],
+         (id, function, direction_id, holder_id, granted_by, expires_at, status, conditions, scope)
+       VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)`,
+      [
+        next.id, next.function, next.directionId, next.holderId, next.grantedBy, next.expiresAt,
+        JSON.stringify(next.conditions ?? {}), JSON.stringify(next.scope ?? {}),
+      ],
     );
     // Cooldown старому — только если политика роли его предусматривает
     const cd = calculateCooldown(m);
@@ -240,6 +256,14 @@ export async function rotateMandateService(
        VALUES ($1, $2, $3, now(), $4, 'executed')`,
       [newUUID(), m.id, next.expiresAt, successorId],
     );
+    await recordMandateEvent(client, {
+      mandateId: m.id, type: 'rotated', actorId: requesterId,
+      payload: { successor_id: successorId, next_id: next.id },
+    });
+    await recordMandateEvent(client, {
+      mandateId: next.id, type: 'created', actorId: requesterId,
+      payload: { function: next.function, holder_id: next.holderId, rotated_from: m.id },
+    });
   });
 
   await Promise.all([
@@ -269,11 +293,18 @@ export async function revokeMandateService(
   const updated = revoke(m, reason);
 
   await transaction(async (client) => {
+    const locked = (await client.query<{ status: string }>(
+      'SELECT status FROM mandates WHERE id = $1 FOR UPDATE', [mandateId],
+    )).rows[0];
+    if (!locked || (locked.status !== 'active' && locked.status !== 'proposed')) {
+      throw new ConflictError(`Мандат уже ${locked?.status ?? 'не найден'}`);
+    }
     await client.query(
       `UPDATE mandates SET status = 'revoked' WHERE id = $1`,
       [mandateId],
     );
-    const cd = calculateCooldown(m);
+    // Cooldown только у действовавшего мандата: отзыв ещё не принятого предложения его не создаёт.
+    const cd = locked.status === 'active' ? calculateCooldown(m) : null;
     if (cd) {
       await client.query(
         `INSERT INTO cooldowns (id, participant_id, reason, valid_from, valid_to)
@@ -281,6 +312,10 @@ export async function revokeMandateService(
         [newUUID(), m.holderId, cd.reason, cd.validFrom, cd.validTo],
       );
     }
+    await recordMandateEvent(client, {
+      mandateId, type: 'revoked', actorId: requesterId, reason,
+      payload: { was: locked.status },
+    });
   });
 
   await invalidateRbacCache(m.holderId);
@@ -324,10 +359,11 @@ export async function getActiveCooldowns(participantId: UUID): Promise<Cooldown[
 
 // -------- Автоматическая ротация (cron) --------
 
-export async function processExpired(): Promise<{ rotated: number; cooldownsCreated: number }> {
+export async function processExpired(): Promise<{ rotated: number; cooldownsCreated: number; lapsed: number }> {
   const expired = await query<MandateRow>(
     `SELECT id, function, direction_id, holder_id, granted_by, granted_at,
-            expires_at, status, conditions, scope
+            expires_at, status, conditions, scope,
+            valid_from, accepted_at, offer_expires_at
        FROM mandates
       WHERE status = 'active' AND expires_at <= now()
       LIMIT 500`,
@@ -338,11 +374,14 @@ export async function processExpired(): Promise<{ rotated: number; cooldownsCrea
 
   for (const row of expired) {
     const m = rowToMandate(row);
-    await transaction(async (client) => {
-      await client.query(
-        `UPDATE mandates SET status = 'expired' WHERE id = $1`,
+    const done = await transaction(async (client) => {
+      // Условный UPDATE: параллельный обработчик не обработает один мандат дважды.
+      const upd = await client.query(
+        `UPDATE mandates SET status = 'expired' WHERE id = $1 AND status = 'active'`,
         [m.id],
       );
+      if (upd.rowCount === 0) { return false; }
+      await recordMandateEvent(client, { mandateId: m.id, type: 'expired', actorId: null, payload: { expires_at: m.expiresAt } });
       const cd = calculateCooldown(m);
       if (cd) {
         await client.query(
@@ -352,9 +391,30 @@ export async function processExpired(): Promise<{ rotated: number; cooldownsCrea
         );
         cooldownsCreated++;
       }
+      return true;
     });
-    await invalidateRbacCache(m.holderId);
-    rotated++;
+    if (done) {
+      await invalidateRbacCache(m.holderId);
+      rotated++;
+    }
+  }
+
+  // Непринятые предложения с истёкшим сроком ответа: мандат не создаётся, cooldown нет.
+  let lapsed = 0;
+  const offers = await query<{ id: string }>(
+    `SELECT id FROM mandates WHERE status = 'proposed' AND offer_expires_at <= now() LIMIT 500`,
+  );
+  for (const offer of offers) {
+    const done = await transaction(async (client) => {
+      const upd = await client.query(
+        `UPDATE mandates SET status = 'expired' WHERE id = $1 AND status = 'proposed'`,
+        [offer.id],
+      );
+      if (upd.rowCount === 0) { return false; }
+      await recordMandateEvent(client, { mandateId: offer.id, type: 'lapsed', actorId: null });
+      return true;
+    });
+    if (done) { lapsed++; }
   }
 
   // Матрица прав — глобальная, инвалидируется один раз на весь batch.
@@ -362,7 +422,7 @@ export async function processExpired(): Promise<{ rotated: number; cooldownsCrea
     await invalidateRightsMatrixCache();
   }
 
-  return { rotated, cooldownsCreated };
+  return { rotated, cooldownsCreated, lapsed };
 }
 
 // -------- Делегирование --------
@@ -424,6 +484,10 @@ export async function delegateService(
   },
   requesterId: UUID,
 ): Promise<Delegation> {
+  // Мандат Coordinator персонален: делегирование в Фазе 3 запрещено (решение владельца D7).
+  if (isCoordinatorFunction(input.function)) {
+    throw new ConflictError('Делегирование мандата Coordinator запрещено', { reason: 'coordinator_delegation_forbidden' });
+  }
   // Проверка: requesterId — активный держатель функции
   const held = await queryOne<{ id: string }>(
     `SELECT id FROM mandates

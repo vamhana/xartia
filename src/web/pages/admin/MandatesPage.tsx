@@ -27,7 +27,7 @@ import { ParticipantPicker } from './ParticipantPicker';
 // Types
 // ─────────────────────────────────────────────────────────────────
 
-type MandateStatus = 'active' | 'expired' | 'revoked';
+type MandateStatus = 'proposed' | 'active' | 'expired' | 'revoked';
 
 interface AdminMandateRow {
   id: string;
@@ -73,6 +73,7 @@ const FUNCTIONS: readonly string[] = [
 
 const FUNCTION_LABEL: Record<string, string> = {
   COUNCIL_MEMBER: 'Совет направления',
+  COORDINATOR:    'Координатор',
   OTC:            'ОТК',
   LIAISON:        'Связной',
   VERIFIER:       'Верификатор',
@@ -83,12 +84,14 @@ const FUNCTION_LABEL: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<MandateStatus, string> = {
+  proposed: 'Предложен',
   active:  'Активен',
   expired: 'Истёк',
   revoked: 'Отозван',
 };
 
 const STATUS_TONE: Record<MandateStatus, BadgeTone> = {
+  proposed: 'warning',
   active:  'success',
   expired: 'default',
   revoked: 'danger',

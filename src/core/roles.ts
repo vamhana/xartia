@@ -14,6 +14,8 @@ export enum Role {
 
   // Мандатные — выборные / временные
   COUNCIL_MEMBER      = 'COUNCIL_MEMBER',
+  /** Недельный мандат координатора (Фаза 3): выдаётся только предложением с принятием, см. core/mandates/coordinator-mandate.ts. */
+  COORDINATOR         = 'COORDINATOR',
   OTC                 = 'OTC',
   KEEPER              = 'KEEPER',
   LIAISON             = 'LIAISON',
@@ -47,7 +49,8 @@ export enum Role {
 // Иерархия выдачи: кто какие роли может назначать
 export const ROLE_HIERARCHY: Readonly<Record<Role, readonly Role[]>> = {
   [Role.FIRST_ARCHITECT]: Object.values(Role),
-  [Role.COUNCIL_MEMBER]:  [Role.OTC, Role.LIAISON, Role.KEEPER, Role.VERIFIER, Role.BALANCER, Role.PSY, Role.OBLIVION, Role.NOOLOG],
+  [Role.COUNCIL_MEMBER]:  [Role.OTC, Role.LIAISON, Role.KEEPER, Role.VERIFIER, Role.BALANCER, Role.PSY, Role.OBLIVION, Role.NOOLOG, Role.COORDINATOR],
+  [Role.COORDINATOR]:     [],
   [Role.PROTOCOL_COUNCIL]: [Role.EXTERNAL_WITNESS, Role.JURY, Role.ARBITRATOR],
   [Role.GATEWAY_COUNCIL]: [Role.GUARANTOR, Role.EXTERNAL_WITNESS],
   [Role.SEMANTIC_GUARDIAN]: [Role.NOOLOG],
@@ -82,6 +85,8 @@ export const ROLE_CONFLICTS: Readonly<Record<Role, readonly Role[]>> = {
   [Role.LIAISON]:           [Role.COUNCIL_MEMBER, Role.OTC, Role.OPERATOR],
   [Role.OPERATOR]:          [Role.COUNCIL_MEMBER, Role.OTC, Role.BALANCER, Role.KEEPER, Role.MASTER, Role.LIAISON],
   [Role.COUNCIL_MEMBER]:    [Role.GATEWAY_COUNCIL, Role.LIAISON, Role.OPERATOR],
+  // Новых запретов на совмещение с Coordinator нет: ТЗ Фазы 3 их не называет (решение совета открыто, §5 решений).
+  [Role.COORDINATOR]:       [],
   [Role.GATEWAY_COUNCIL]:   [Role.COUNCIL_MEMBER],
   [Role.GUARANTOR]:         [
     Role.COUNCIL_MEMBER, Role.OTC, Role.LIAISON, Role.BALANCER,
@@ -122,6 +127,9 @@ export interface TermPolicy {
 
 export const ROLE_MAX_TERMS: Readonly<Record<Role, TermPolicy>> = {
   [Role.COUNCIL_MEMBER]:    { termDays: 730, maxTerms: 2,   cooldownDays: 730 },
+  // Coordinator: недельный мандат (ровно 168 часов от принятия), без лимита сроков. Явный cooldownDays: null
+  // отключает fallback на 365 дней: повторный мандат это новое предложение, а не «ротация».
+  [Role.COORDINATOR]:       { termDays: 7,   maxTerms: null, cooldownDays: null },
   [Role.OTC]:               { termDays: 180, maxTerms: 1,   cooldownDays: 180 },
   [Role.LIAISON]:           { termDays: 365, maxTerms: 2,   cooldownDays: 365 },
   [Role.OPERATOR]:          { termDays: 180, maxTerms: 2,   cooldownDays: 180 },
@@ -175,6 +183,7 @@ export const ROLE_PRIORITY: Readonly<Record<Role, number>> = {
   [Role.OTC]:                  65,
   [Role.LIAISON]:              65,
   [Role.KEEPER]:               60,
+  [Role.COORDINATOR]:          60,
   [Role.PSY]:                  60,
   [Role.JUSTICE]:              60,
   [Role.MASTER]:               60,

@@ -1,4 +1,4 @@
--- Разовая уборка следов смоуков test-work-cells-shifts.ts и test-shift-rosters.ts.
+-- Разовая уборка следов смоуков test-work-cells-shifts.ts, test-shift-rosters.ts и test-coordinator-mandates.ts (мандаты).
 --
 -- Зачем. Смоуки фиксируют данные (параллельные сценарии иначе не проверить): рабочие ячейки,
 -- смены, версии ростера, задачу-маркер и участников «smoke-roster-N». Сами они чистят за собой,
@@ -65,5 +65,14 @@ DELETE FROM person_atom_states   WHERE participant_id IN (SELECT id FROM _smk_pe
 DELETE FROM competency_atoms     WHERE atom_id LIKE 'CYB.ATOM.92__';
 DELETE FROM participants         WHERE id IN (SELECT id FROM _smk_people);
 DELETE FROM tasks                WHERE id IN (SELECT id FROM _smk_tasks);
+
+-- Мандаты и история смоука test-coordinator-mandates.ts (Фаза 3). Участники «smoke-cm-…» остаются:
+-- на них ссылается журнал аудита. История мандатов неизменяема триггерами, но в режиме replica они не срабатывают.
+CREATE TEMP TABLE _smk_cm_people ON COMMIT DROP AS SELECT id FROM participants WHERE name LIKE 'smoke-cm-%';
+CREATE TEMP TABLE _smk_cm_mandates ON COMMIT DROP AS SELECT id FROM mandates WHERE holder_id IN (SELECT id FROM _smk_cm_people);
+DELETE FROM mandate_events WHERE mandate_id IN (SELECT id FROM _smk_cm_mandates);
+DELETE FROM rotations      WHERE mandate_id IN (SELECT id FROM _smk_cm_mandates) OR successor_id IN (SELECT id FROM _smk_cm_people);
+DELETE FROM cooldowns      WHERE participant_id IN (SELECT id FROM _smk_cm_people);
+DELETE FROM mandates       WHERE id IN (SELECT id FROM _smk_cm_mandates);
 
 COMMIT;

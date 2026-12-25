@@ -16,6 +16,12 @@ export interface Mandate {
   status: MandateStatus;
   conditions: Record<string, unknown> | null;
   scope: Record<string, unknown> | null;
+  /** Начало действия (Coordinator: равно acceptedAt); null у прежних мандатов, там начало это grantedAt. */
+  validFrom: ISODateTime | null;
+  /** Когда участник принял предложение; null у прежних мандатов и непринятых предложений. */
+  acceptedAt: ISODateTime | null;
+  /** До какого момента предложение (status proposed) можно принять. */
+  offerExpiresAt: ISODateTime | null;
 }
 
 export interface Delegation {
@@ -72,6 +78,9 @@ export function createMandate(input: {
     status: 'active',
     conditions: input.conditions ?? {},
     scope: input.scope ?? {},
+    validFrom: null,
+    acceptedAt: null,
+    offerExpiresAt: null,
   };
 }
 
@@ -84,7 +93,8 @@ export function isExpired(m: Mandate, now: Date = new Date()): boolean {
 }
 
 export function revoke(m: Mandate, _reason: string): Mandate {
-  if (m.status !== 'active') {throw new ConflictError(`Мандат уже ${m.status}`);}
+  // Отозвать можно действующий мандат или ещё не принятое предложение (отзыв предложения).
+  if (m.status !== 'active' && m.status !== 'proposed') {throw new ConflictError(`Мандат уже ${m.status}`);}
   return { ...m, status: 'revoked' };
 }
 
@@ -177,13 +187,12 @@ export function rotate(
 }
 
 export function getTermPolicy(function_: string): {
-  termDays: number; maxTerms: number; cooldownDays: number;
+  termDays: number | null; maxTerms: number | null; cooldownDays: number | null;
 } {
   const role = asRole(function_);
   const policy = role ? ROLE_MAX_TERMS[role] : null;
-  return {
-    termDays: policy?.termDays ?? 365,
-    maxTerms: policy?.maxTerms ?? 1,
-    cooldownDays: policy?.cooldownDays ?? 365,
-  };
+  // Неизвестная функция: безопасные значения. Известная роль: политика как есть, включая явный null
+  // («без лимита сроков», «без cooldown»), а не подмена его числом.
+  if (!policy) { return { termDays: 365, maxTerms: 1, cooldownDays: 365 }; }
+  return { termDays: policy.termDays, maxTerms: policy.maxTerms, cooldownDays: policy.cooldownDays };
 }
