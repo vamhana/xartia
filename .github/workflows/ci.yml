@@ -43,7 +43,7 @@ jobs:
       - name: Typecheck Web
         run: pnpm typecheck:web
       - name: Unit — passport approval gate
-        run: pnpm exec vitest run --root . src/core/passport/types.test.ts src/core/passport/freshness-policy.test.ts src/core/passport/requirement-evaluator.test.ts src/core/passport/catalog-payload-validation.test.ts src/core/passport/applicability.test.ts src/core/passport/calibration-snapshot.test.ts src/core/passport/xsk-catalog-parse.test.ts src/core/passport/xsk-crosswalk-rules.test.ts src/core/passport/permit-gap.test.ts src/core/passport/coordinator-capability-profile.test.ts src/core/work-cells/shift-rules.test.ts src/core/work-cells/roster-rules.test.ts scripts/xsk-real-file.test.ts scripts/refuse-production.test.ts scripts/production-guards.test.ts scripts/audit-passport-history.test.ts src/api/work-cells/authz-rules.test.ts src/web/lib/work-cells.test.ts src/core/mandates/coordinator-mandate.test.ts
+        run: pnpm exec vitest run --root . src/core/passport/types.test.ts src/core/passport/freshness-policy.test.ts src/core/passport/requirement-evaluator.test.ts src/core/passport/catalog-payload-validation.test.ts src/core/passport/applicability.test.ts src/core/passport/calibration-snapshot.test.ts src/core/passport/xsk-catalog-parse.test.ts src/core/passport/xsk-crosswalk-rules.test.ts src/core/passport/permit-gap.test.ts src/core/passport/coordinator-capability-profile.test.ts src/core/work-cells/shift-rules.test.ts src/core/work-cells/roster-rules.test.ts scripts/xsk-real-file.test.ts scripts/refuse-production.test.ts scripts/production-guards.test.ts scripts/audit-passport-history.test.ts src/api/work-cells/authz-rules.test.ts src/web/lib/work-cells.test.ts src/core/mandates/coordinator-mandate.test.ts src/core/mandates/coordinator-eligibility-rules.test.ts
       # Фаза 2, этап 6′-б: серверный рендер экранов рабочих ячеек (отдельный конфиг с автоматическим JSX).
       - name: Unit — экраны рабочих ячеек (рендер)
         run: pnpm exec vitest run --root . --config vitest.web-render.config.ts
@@ -303,6 +303,12 @@ jobs:
         run: |
           set -o pipefail
           pnpm tsx scripts/test-coordinator-mandates.ts 2>&1 | tee /tmp/smoke-coordinator-mandates.log
+
+      # Фаза 3, этап 4а: решения о требованиях в ЗПО и проверка пригодности (миграция 083).
+      - name: Smoke — решения по зонам и пригодность координатора (миграция 083)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-direction-decisions.ts 2>&1 | tee /tmp/smoke-direction-decisions.log
 
       # Фаза 2, этап 6′-а: API рабочих ячеек, смен и ростеров по HTTP (авторизация, ошибки ядра, права
       # координатора на состав смены). Следы остаются (смены неизменяемы), смоук перезапускаем.

@@ -4760,6 +4760,18 @@
 |C.0.05.08|Test|Mandates/CoordinatorMandate|TypeScript|src/core/mandates/coordinator-mandate.test.ts|C.0.01.01, C.0.01.02, C.0.05.01, C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, D.2.01.81, D.2.01.82|v.0.0.01|Draft|C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, D.2.01.81, D.2.01.82|
 |Описание: Unit-тесты мандата Coordinator (**17 тестов**): роль во всех четырёх таблицах политик, выдавать вправе только архитектор и совет, новых запретов на совмещение нет, лимита сроков нет, cooldown отключён явным `null` (а не fallback на 365 дней), срок ровно 168 часов, разбор области (все отказы), закрытая проверка пригодности, сверка с текстом миграций 081 и 082 (статус и колонки, список событий, ограничение формы, уникальный индекс, защита истории, отзыв прежних мандатов). Проверены мутациями. |
 
+|C.0.05.09|Core|Mandates/CoordinatorEligibilityRules|TypeScript|src/core/mandates/coordinator-eligibility-rules.ts|C.0.05.04, C.1.17.01|v.0.0.01|Draft|C.0.05.11, C.0.05.12|
+|Описание: чистые правила отображения профиля и фактов в статусы пригодности координатора.|
+
+|C.0.05.10|Core|Mandates/DirectionDecisions|TypeScript|src/core/mandates/direction-decisions.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.1.17.01, D.2.01.83, L.0.01.09, S.0.01.03|v.0.0.01|Draft|C.0.05.11, I.9.09.64|
+|Описание: запись и чтение версий решений о требованиях в ЗПО направления, права архитектора и совета.|
+
+|C.0.05.11|Core|Mandates/CoordinatorEligibility|TypeScript|src/core/mandates/coordinator-eligibility.ts|C.0.05.01, C.0.05.04, C.0.05.07, C.0.05.09, C.0.05.10, C.1.17.02, D.2.01.83, L.0.01.09|v.0.0.01|Draft|I.9.09.64|
+|Описание: проверка пригодности координатора по решению о зоне, области, мандатам, профилю и личному плану.|
+
+|C.0.05.12|Test|Mandates/EligibilityRules|TypeScript|src/core/mandates/coordinator-eligibility-rules.test.ts|C.0.05.09|v.0.0.01|Draft|C.0.05.09|
+|Описание: unit-тесты статусов пригодности и их приоритета.|
+
 |C.0.06.01|CORE|Plans|TypeScript|src/core/plans/entity.ts|C.0.01.02, C.0.01.04|v.0.0.1|Draft|-|
 |Описание: **Доменная сущность План реализации.** Содержит задачи, сроки, критерии. Кризисный (`type='crisis'`) и ПТТ (`type='dissident'`) имеют расширенные поля. `Plan` — id/externalId/type/title/expectedResult/leadDirectionId/signalId/curatorId/status/criteria/checkpoints/stopConditions/approvedBy/approvedAt. Жизненный цикл: `draft → approved → in_progress → completed/cancelled`. `createPlan` валидирует title, expectedResult; для `crisis` требует `criteria.scenario` (сценарий мобилизации). `canBeApproved`/`approvePlan`/`activatePlan` — переходы статусов. `formatPlanExternalId(date, number)` — `PLAN-YYYY-MM-DD-NNN`. |
 |Публичный API:
@@ -14116,6 +14128,9 @@
 
 |D.2.01.82|DB|Migration|SQL|db/migrations/082_mandate_events_and_coordinator_guards.sql|D.2.01.81|v.0.0.01|Draft|C.0.05.02, C.0.05.03, C.0.05.06|
 |Описание: Фаза 3, этап 3: история мандата и защита мандата Coordinator на уровне БД. Таблица `mandate_events` (**8 типов событий**: created, proposed, accepted, declined, lapsed, expired, revoked, rotated): событие существующего мандата нельзя изменить или удалить, таблицу нельзя очистить, история уходит только вместе с мандатом (`ON DELETE CASCADE`, как `rotations`; на этом держатся около 25 прежних тестов с очисткой); `actor_id` без внешнего ключа, `NULL` это системное действие. Прежние активные мандаты `COORDINATOR`, выданные общим путём (силы не имели), отзываются с событием. Ограничение `mandates_coordinator_shape`: предложение со сроком ответа, либо принятый мандат (`valid_from = accepted_at`, срок ровно 168 часов), либо закрытая запись. Уникальный индекс `uq_mandates_coordinator_open`: не более одного мандата `active` или `proposed` на участника. Проверена с нуля на чистой БД (81 миграция). |
+
+|D.2.01.83|DB|Migration|SQL|db/migrations/083_direction_decisions.sql|—|v.0.0.01|Draft|C.0.05.10|
+|Описание: таблица решений о требованиях к координатору в зонах ЗПО, только дополнение, проверка принадлежности тем ЗПО.|
 
 |F.4.01.01|Frontend|App|React|src/web/App.tsx|F.4.01.02, F.4.01.03, F.4.01.04, F.4.99.09, F.4.99.11, F.4.99.12, F.4.99.13, F.4.99.17, F.4.04.01, F.4.04.02–07, **F.4.04.10**, F.4.02.15, F.4.02.17, F.4.02.24|v.0.0.06|Draft|—|
 |Описание: Точка входа web-приложения. QueryClientProvider + BrowserRouter. Все защищённые маршруты — RequireAuth + Layout. Вложенная группа `/admin` с **7 дочерними роутами** (WebhooksPage добавлена). **Добавлены маршруты `/psy`, `/chat`, `/automation`, `/quanta`**. Корень `/` редиректит на `/workspace`. Публичные: /login, /register, /waiting/:request_id. |
@@ -32879,6 +32894,9 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 
 |I.9.09.63|Test|Mandates/SmokeCoordinator|TypeScript|scripts/test-coordinator-mandates.ts|C.0.01.01, C.0.01.02, C.0.05.01, C.0.05.02, C.0.05.04, C.0.05.06, D.2.01.81, D.2.01.82, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.03|v.0.0.01|Draft|C.0.05.02, C.0.05.06, D.2.01.82|
 |Описание: Smoke мандата Coordinator и выдачи мандатов (миграции 081, 082): прямой DB-скрипт на Postgres и Redis, **67 проверок**. Общий путь выдачи закрыт для Coordinator в любом регистре, делегирование и ротация тоже; предложение без пригодности не создаёт мандат (закрытая проверка и шесть статусов); принятие только адресатом, повторная проверка пригодности, срок ровно 168 часов, роль появляется только после принятия; отказ и отзыв предложения без cooldown; истечение предложения и мандата, повторная обработка не дублирует события; ограничения БД без сервиса (форма мандата, один открытый мандат, защита истории, каскад вместе с мандатом); ротация обычной роли проверяет преемника, переносит scope и conditions; гонки (регрессия дефекта preflight): 5 раундов по 8 параллельных выдач роли с лимитом одного срока дают ровно один мандат, конфликтующие роли не уживаются, параллельные предложения и принятия. Проверен 11 мутациями. Следы остаются (убирает I.9.09.62, участники `smoke-cm-…` остаются). |
+
+|I.9.09.64|Test|Mandates/SmokeDirectionDecisions|TypeScript|scripts/test-direction-decisions.ts|C.0.01.02, C.0.05.10, C.0.05.11, D.2.01.83, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.05.10, C.0.05.11, D.2.01.83|
+|Описание: смоук решений по зонам, прав записи, неизменяемости и проверки пригодности на настоящей БД.|
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
 |Описание: Единый .gitignore для монорепо XartIA Charter 5.0. Исключает артефакты сборки, секреты, IDE/OS-файлы, локальные docker-тома, terraform/k8s-конфиги, мобильные артефакты и подписи целостности. Обеспечивает обязательное требование «секреты вне git» (I.10.02.01) и оставление .env.example в репозитории как контракта конфигурации.|
