@@ -1,8 +1,8 @@
 // Фаза 3 — недельный мандат Coordinator: предложение, принятие, отказ (phase-3-domain-decisions.md §3.3, §3.4).
 // Мандат не выдаётся общим путём (createMandateService отказывает): только предложением выдающего и явным
 // принятием участником. Активным мандат становится в момент принятия и действует ровно 168 часов от него.
-// Пригодность проверяет gate, который подаётся как зависимость: боевое значение по умолчанию «закрытое»
-// (closedEligibilityGate) до этапа 4. Права выдающего проверяет слой API, не это ядро.
+// Пригодность проверяет gate, который подаётся как зависимость; боевое значение по умолчанию
+// coordinatorEligibilityGate (этап 4б). Права выдающего проверяет слой API, не это ядро.
 // Просроченное предложение закрывает processExpired (service.ts) событием lapsed.
 // Кандидат ID: C.0.05.06 (закрепить в реестре на этапе 7 плана Фазы 3).
 
@@ -11,15 +11,16 @@ import { newUUID } from '../../lib/id.js';
 import { invalidateCache as invalidateRbacCache } from '../../security/rbac.js';
 import { logAction } from '../audit.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
+import { recordAccess } from '../passport/visibility.js';
 import { invalidateRightsMatrixCache } from '../rights.js';
 import type { UUID } from '../types.js';
 import { parseInstant } from '../work-cells/shift-rules.js';
 
 import {
-  closedEligibilityGate,
   type CoordinatorEligibilityGate,
   type EligibilityDecision,
 } from './coordinator-eligibility-contract.js';
+import { coordinatorEligibilityGate } from './coordinator-eligibility.js';
 import { COORDINATOR_TERM_HOURS } from './coordinator-mandate-rules.js';
 import { parseCoordinatorMandateScope, type CoordinatorMandateScope } from './coordinator-mandate-scope.js';
 import type { Mandate } from './entity.js';
@@ -34,7 +35,7 @@ export interface CoordinatorMandateDeps {
   gate: CoordinatorEligibilityGate;
 }
 
-const DEFAULT_DEPS: CoordinatorMandateDeps = { gate: closedEligibilityGate };
+const DEFAULT_DEPS: CoordinatorMandateDeps = { gate: coordinatorEligibilityGate };
 
 interface OfferRow {
   id: string;
@@ -73,6 +74,8 @@ export async function proposeCoordinatorMandate(
       await assertCanHold(client, input.holderId, FUNCTION);
 
       const decision = await deps.gate.evaluate({ participantId: input.holderId, scope, at: new Date(), client });
+      // Проверка читает паспорт: доступ фиксируется и при отказе (запись вне этой транзакции).
+      await recordAccess(input.holderId, requesterId, 'task', 'coordinator_eligibility');
       if (decision.status !== 'eligible') { throw notEligible(decision); }
 
       await client.query(
@@ -139,6 +142,7 @@ export async function acceptCoordinatorMandate(
     // Принятие заново проходит те же проверки, что и выдача: с момента предложения многое могло измениться.
     await assertCanHold(client, participantId, FUNCTION);
     const decision = await deps.gate.evaluate({ participantId, scope, at: new Date(), client });
+    await recordAccess(participantId, participantId, 'task', 'coordinator_eligibility');
     if (decision.status !== 'eligible') { throw notEligible(decision); }
 
     // Один момент принятия для всех трёх колонок: DB-ограничение требует valid_from = accepted_at и срок ровно 168 часов.

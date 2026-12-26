@@ -156,7 +156,7 @@ async function scenario(): Promise<void> {
 
   // ── 3. Предложение: без пригодности мандат не создаётся ────────────────
   const h2 = await newHolder('gate');
-  await expectConflict('3a. закрытая проверка по умолчанию: coordinator_not_eligible',
+  await expectConflict('3a. боевая проверка по умолчанию: coordinator_not_eligible',
     proposeCoordinatorMandate({ holderId: h2, scope: scope(), offerExpiresAt: inDays(2) }, architect), 'coordinator_not_eligible');
   const refused = await Promise.all((['ineligible', 'needs_review', 'stale', 'scope_mismatch', 'conflict', 'load_exceeded'] as const).map(async (st) => {
     const r = await outcome(propose(h2, gateReturning(st)));

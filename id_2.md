@@ -481,6 +481,9 @@
 - **`GET /mandates` — нет фильтра по `expires_at`** (ближайшие/просроченные) — есть `GET /mandates/due` для этой цели (`within_days`).
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.12 test-mandates.ts (полный цикл). |
 
+|A.1.05.02|API|REST|TypeScript|src/api/mandates/coordinator-controller.ts|A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06, C.0.01.01, C.0.01.02, C.0.05.06, C.0.05.10, L.0.01.03, S.0.01.03, S.0.01.06|v.0.0.01|Draft|I.9.09.65|
+|Описание: API предложений мандата Coordinator и решений о требованиях в ЗПО.|
+
 |A.1.06.01|API|REST|TypeScript|src/api/plans/controller.ts|C.0.06.02, C.0.06.03, C.0.06.04, C.0.06.05, C.0.06.06, C.0.10.02, L.0.01.03, S.0.01.06, A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06|v.0.0.03|Draft|II.4|
 |Описание: Контроллер Plans. **21 эндпоинт** (6 plans + 9 аналитика/дерево/версии + 4 daily-plans + 2 versions/daily-versions): список, карточка, создание, approve/activate/stop, отклонения (deviation + сигнал), ветки (branches), дерево (tree), надзор (oversight), версии плана (list/create/restore), daily-plans (list/current/versions/upsert/remove-task). **`writeLimit` (`api.write`) на 9 мутациях**: POST /plans, approve, activate, stop, deviation/signal, POST /daily-plans, DELETE daily, POST versions, POST restore. **`GET /plans*` / `GET /daily-plans*` — без `requireRight`** (reference data): `/daily-plans/current` используется F.4.02.03 `Tasks.tsx` у всех ролей. Права: `plan:C` (create), `plan:A` (approve, activate, daily-upsert, daily-remove, versions, restore), `plan:E` (stop), `signal:C` (deviation/signal). **Статические сегменты (`/oversight`, `/branches`, `/deviations`) объявлены до `/plans/:id`.** `uuidIdParams`/`planTypeSchema`/`planStatusSchema` из L.0.01.03. 12 Zod-схем. |
 |Публичный API:
@@ -4771,6 +4774,9 @@
 
 |C.0.05.12|Test|Mandates/EligibilityRules|TypeScript|src/core/mandates/coordinator-eligibility-rules.test.ts|C.0.05.09|v.0.0.01|Draft|C.0.05.09|
 |Описание: unit-тесты статусов пригодности и их приоритета.|
+
+|C.0.05.13|Core|Mandates/CoordinatorRosterShadow|TypeScript|src/core/mandates/coordinator-roster-shadow.ts|C.0.01.04, C.0.01.05, C.0.05.05, C.0.05.11, C.1.04.02, L.0.01.05, L.0.01.09|v.0.0.01|Draft|C.0.04.20|
+|Описание: теневая проверка назначения координатора смены с записью в журнал аудита.|
 
 |C.0.06.01|CORE|Plans|TypeScript|src/core/plans/entity.ts|C.0.01.02, C.0.01.04|v.0.0.1|Draft|-|
 |Описание: **Доменная сущность План реализации.** Содержит задачи, сроки, критерии. Кризисный (`type='crisis'`) и ПТТ (`type='dissident'`) имеют расширенные поля. `Plan` — id/externalId/type/title/expectedResult/leadDirectionId/signalId/curatorId/status/criteria/checkpoints/stopConditions/approvedBy/approvedAt. Жизненный цикл: `draft → approved → in_progress → completed/cancelled`. `createPlan` валидирует title, expectedResult; для `crisis` требует `criteria.scenario` (сценарий мобилизации). `canBeApproved`/`approvePlan`/`activatePlan` — переходы статусов. `formatPlanExternalId(date, number)` — `PLAN-YYYY-MM-DD-NNN`. |
@@ -32897,6 +32903,9 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 
 |I.9.09.64|Test|Mandates/SmokeDirectionDecisions|TypeScript|scripts/test-direction-decisions.ts|C.0.01.02, C.0.05.10, C.0.05.11, D.2.01.83, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.05.10, C.0.05.11, D.2.01.83|
 |Описание: смоук решений по зонам, прав записи, неизменяемости и проверки пригодности на настоящей БД.|
+
+|I.9.09.65|Test|Mandates/SmokeCoordinatorApi|TypeScript|scripts/test-coordinator-api.ts|C.0.01.01, C.0.01.05, C.0.04.17, C.0.04.20, C.0.05.06, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01|v.0.0.01|Draft|A.1.05.02, C.0.05.13|
+|Описание: смоук API предложений, боевой проверки и теневого режима.|
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
 |Описание: Единый .gitignore для монорепо XartIA Charter 5.0. Исключает артефакты сборки, секреты, IDE/OS-файлы, локальные docker-тома, terraform/k8s-конфиги, мобильные артефакты и подписи целостности. Обеспечивает обязательное требование «секреты вне git» (I.10.02.01) и оставление .env.example в репозитории как контракта конфигурации.|

@@ -310,6 +310,12 @@ jobs:
           set -o pipefail
           pnpm tsx scripts/test-direction-decisions.ts 2>&1 | tee /tmp/smoke-direction-decisions.log
 
+      # Фаза 3, этап 4б: API предложений и решений по зонам, боевой gate, теневая проверка ростера.
+      - name: Smoke — API мандата Coordinator (этап 4б)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-coordinator-api.ts "$ARCHITECT_PHONE" "$ARCHITECT_PASSWORD" 2>&1 | tee /tmp/smoke-coordinator-api.log
+
       # Фаза 2, этап 6′-а: API рабочих ячеек, смен и ростеров по HTTP (авторизация, ошибки ядра, права
       # координатора на состав смены). Следы остаются (смены неизменяемы), смоук перезапускаем.
       - name: Smoke — API рабочих ячеек (этап 6′-а)

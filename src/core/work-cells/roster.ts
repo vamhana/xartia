@@ -23,6 +23,9 @@
 // Состав на момент времени и назначения участника: getRosterAt, getParticipantAssignment,
 // listParticipantAssignments (контракт для рабочих нарядов Фазы 4).
 //
+// Пригодность назначаемого координатора проверяется в теневом режиме (D10): результат пишется в
+// audit_log и назначение не блокирует.
+//
 // Сервис НЕ проверяет права на изменение ростера (у него нет точки входа; модель
 // прав это Фаза 3): автор и причина записываются как факты. Исключение, заданное
 // ТЗ: подтверждает версию только участник на позиции координатора.
@@ -32,6 +35,7 @@
 import type { QueryResultRow } from 'pg';
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
+import { observeRosterCoordinator } from '../mandates/coordinator-roster-shadow.js';
 import {
   loadEvaluatorAtoms,
   loadParticipantPermitRows,
@@ -383,7 +387,8 @@ export async function changeRoster(
   }
   const reason = requireText(input?.reason, 'reason');
   const changes = parseRosterChanges(input?.changes);
-  return inTransaction(ctx, async (run) => {
+  let assigned: string | null = null;
+  const result = await inTransaction(ctx, async (run) => {
     await requireParticipant(run, actor, 'actor');
     await lockShiftRoster(run, id);
     const shift = await run<{ status: string }>('SELECT status FROM shifts WHERE id = $1', [id]);
@@ -432,8 +437,19 @@ export async function changeRoster(
         [versionId, p.positionKey, p.participantId, p.vacancyReason],
       );
     }
+    const coordinatorOf = (list: typeof next): string | null =>
+      list.find((p) => p.positionKey === 'coordinator')?.participantId ?? null;
+    if (coordinatorOf(next) !== coordinatorOf(before)) {
+      assigned = coordinatorOf(next);
+    }
     return loadRoster(run, id, current.version + 1);
   });
+  // Теневой режим (D10): после фиксации, только наблюдение. Внутри чужой транзакции версия ещё
+  // не видна и может откатиться, поэтому там проверка не выполняется.
+  if (assigned !== null && !ctx?.client) {
+    await observeRosterCoordinator({ actorId: actor, participantId: assigned, shiftId: id, rosterVersionId: result.id });
+  }
+  return result;
 }
 
 /**
