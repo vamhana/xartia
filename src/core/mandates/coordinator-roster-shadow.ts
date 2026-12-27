@@ -3,14 +3,15 @@
 // В журнал идут только коды причин, без данных паспорта. Ошибка наблюдения не ломает ростер.
 // Кандидат ID: C.0.05.13 (закрепить в реестре на этапе 7 плана Фазы 3).
 
-import { query } from '../../lib/db.js';
 import { logger } from '../../lib/logger.js';
 import { logAction } from '../audit.js';
 import { recordAccess } from '../passport/visibility.js';
 import type { UUID } from '../types.js';
+import { runner } from '../work-cells/tx.js';
 
 import { coordinatorEligibilityGate } from './coordinator-eligibility.js';
 import { parseCoordinatorMandateScope } from './coordinator-mandate-scope.js';
+import { findRosterMandate } from './roster-mandate.js';
 
 export interface RosterCoordinatorObservation {
   actorId: UUID;
@@ -21,16 +22,7 @@ export interface RosterCoordinatorObservation {
 
 export async function observeRosterCoordinator(o: RosterCoordinatorObservation): Promise<void> {
   try {
-    // Мандат участника, область которого включает ячейку смены; срок должен покрывать всю смену.
-    const mandate = (await query<{ id: string; scope: unknown; covers: boolean }>(
-      `SELECT m.id, m.scope, (m.valid_from <= s.starts_at AND m.expires_at >= s.ends_at) AS covers
-         FROM shifts s
-         JOIN mandates m ON m.holder_id = $2 AND m.function = 'COORDINATOR' AND m.status = 'active'
-          AND m.expires_at > now() AND m.scope -> 'cells' -> 'workCellIds' ? s.work_cell_id::text
-        WHERE s.id = $1
-        LIMIT 1`,
-      [o.shiftId, o.participantId],
-    ))[0];
+    const mandate = await findRosterMandate(runner(), o.participantId, o.shiftId);
 
     let status: string | null = null;
     let reasons: string[] = ['no_active_coordinator_mandate'];
@@ -49,7 +41,7 @@ export async function observeRosterCoordinator(o: RosterCoordinatorObservation):
       action: 'rosters.coordinator.shadow_check', entityType: 'roster_version', entityId: o.rosterVersionId,
       newValue: {
         shift_id: o.shiftId, participant_id: o.participantId, mandate_id: mandate?.id ?? null,
-        would_allow: mandate !== undefined && mandate.covers && status === 'eligible', status, reasons,
+        would_allow: mandate !== null && mandate.covers && status === 'eligible', status, reasons,
       },
     });
   } catch (e) {

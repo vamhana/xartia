@@ -36,6 +36,7 @@ import type { QueryResultRow } from 'pg';
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { observeRosterCoordinator } from '../mandates/coordinator-roster-shadow.js';
+import { findRosterMandate } from '../mandates/roster-mandate.js';
 import {
   loadEvaluatorAtoms,
   loadParticipantPermitRows,
@@ -65,6 +66,8 @@ export interface RosterPosition {
   positionKey: PositionKey;
   participantId: string | null;
   vacancyReason: string | null;
+  /** Мандат, на котором основано назначение координатора (Фаза 3); null, если его не было. */
+  mandateId: string | null;
 }
 
 export interface RosterConfirmation {
@@ -103,6 +106,7 @@ interface VersionRow extends QueryResultRow {
   id: string; shift_id: string; version: number; created_by: string; reason: string; created_at: Date;
 }
 interface PositionRow extends QueryResultRow {
+  mandate_id: string | null;
   id: string; roster_version_id: string; position_key: PositionKey;
   participant_id: string | null; vacancy_reason: string | null;
 }
@@ -132,6 +136,7 @@ async function loadRoster(run: Run, shiftId: string, version?: number): Promise<
   const positions: RosterPosition[] = posRows
     .map((p) => ({
       id: p.id, positionKey: p.position_key, participantId: p.participant_id, vacancyReason: p.vacancy_reason,
+      mandateId: p.mandate_id,
     }))
     .sort((a, b) => (order.get(a.positionKey) ?? 0) - (order.get(b.positionKey) ?? 0));
   const conf = (await run<ConfirmationRow>(
@@ -431,10 +436,14 @@ export async function changeRoster(
     );
     const versionId = (v[0] as { id: string }).id;
     for (const p of next) {
+      // Ссылка на основание: только мандат, покрывающий всю смену. Без него позиция не блокируется (D10).
+      const mandate = p.positionKey === 'coordinator' && p.participantId !== null
+        ? await findRosterMandate(run, p.participantId, id)
+        : null;
       await run(
-        `INSERT INTO roster_positions (roster_version_id, position_key, participant_id, vacancy_reason)
-         VALUES ($1, $2, $3, $4)`,
-        [versionId, p.positionKey, p.participantId, p.vacancyReason],
+        `INSERT INTO roster_positions (roster_version_id, position_key, participant_id, vacancy_reason, mandate_id)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [versionId, p.positionKey, p.participantId, p.vacancyReason, mandate?.covers ? mandate.id : null],
       );
     }
     const coordinatorOf = (list: typeof next): string | null =>
