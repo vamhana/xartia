@@ -1,4 +1,4 @@
-﻿|A.1.00.01|API|Bootstrap|TypeScript|src/server.ts|C.0.01.02, L.0.01.01, L.0.01.08, L.0.01.09, C.0.01.05, A.1.99.03, A.1.99.04, A.1.99.07, A.1.99.08, A.1.01.01, A.1.02.01, A.1.03.01, A.1.04.01, A.1.05.01, A.1.06.01, A.1.07.01, A.1.08.01, A.1.09.01, A.1.10.01, A.1.11.01, A.1.12.01, A.1.13.01, A.1.14.01, A.1.15.01, A.1.16.01, A.1.17.01, A.1.18.01, A.1.19.01, A.1.20.01, A.1.21.01, A.1.22.01, A.1.23.01, A.1.24.01, A.1.25.01, A.1.26.01, A.1.27.01, A.1.28.01, A.1.29.01, A.1.30.01, A.1.32.01, A.1.33.01, A.1.34.01, A.1.35.01, A.1.36.01, A.1.90.01, A.1.90.02, A.1.90.03, A.1.91.01, A.1.92.01, A.1.92.02, A.1.93.01, A.1.94.01, A.1.95.01, A.1.96.01, A.1.97.01, A.1.98.01|v.0.0.12|Draft|I.0.01.01, I.3.02.01|
+﻿|A.1.00.01|API|Bootstrap|TypeScript|src/server.ts|C.0.01.02, L.0.01.01, L.0.01.08, L.0.01.09, C.0.01.05, A.1.99.03, A.1.99.04, A.1.99.07, A.1.99.08, A.1.01.01, A.1.02.01, A.1.03.01, A.1.04.01, A.1.05.01, A.1.06.01, A.1.07.01, A.1.08.01, A.1.09.01, A.1.10.01, A.1.11.01, A.1.12.01, A.1.13.01, A.1.14.01, A.1.15.01, A.1.16.01, A.1.17.01, A.1.18.01, A.1.19.01, A.1.20.01, A.1.21.01, A.1.22.01, A.1.23.01, A.1.24.01, A.1.25.01, A.1.26.01, A.1.27.01, A.1.28.01, A.1.29.01, A.1.30.01, A.1.32.01, A.1.33.01, A.1.34.01, A.1.35.01, A.1.36.01, A.1.90.01, A.1.90.02, A.1.90.03, A.1.91.01, A.1.92.01, A.1.92.02, A.1.93.01, A.1.94.01, A.1.95.01, A.1.96.01, A.1.97.01, A.1.98.01, A.1.48.01, A.1.04.20, A.1.10.10, A.1.04.22, A.1.04.21, A.1.49.01, A.1.05.02, A.1.31.01, A.1.37.01, A.1.38.01, A.1.39.01, A.1.46.01, A.1.47.01|v.0.0.12|Draft|I.0.01.01, I.3.02.01|
 |Описание: Точка входа API. Glue-файл. Fastify + pino-pretty (dev, `NODE_ENV !== 'production'`), helmet/cors/cookie, кастомный JSON-парсер, **5 хуков** (audit → regime → idempotency + onSend capture + onResponse save), **дополнительный onRequest-хук для METRICS_TOKEN**, error/notFound-handler. **Порядок роутов: panels → системные → домен (по возрастанию ID) → admin (последним)**. `buildServer` ЭКСПОРТИРУЕТСЯ. `parsePort` бросает `AppError`, `PORT` парсится внутри `main()`. **`parseTrustProxy` возвращает `boolean | string`** (число хопов — строкой, тип Fastify v5), default `'1'` hop. bodyLimit 20 MiB + `ROUTE_BODY_LIMITS`. Graceful shutdown с таймаутом 15 с. |
 |Публичный API:
 - `export async function buildServer(): Promise<FastifyInstance>`.
@@ -481,7 +481,7 @@
 - **`GET /mandates` — нет фильтра по `expires_at`** (ближайшие/просроченные) — есть `GET /mandates/due` для этой цели (`within_days`).
 ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.12 test-mandates.ts (полный цикл). |
 
-|A.1.05.02|API|REST|TypeScript|src/api/mandates/coordinator-controller.ts|A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06, C.0.01.01, C.0.01.02, C.0.05.06, C.0.05.10, L.0.01.03, S.0.01.03, S.0.01.06|v.0.0.01|Draft|I.9.09.65|
+|A.1.05.02|API|REST|TypeScript|src/api/mandates/coordinator-controller.ts|A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06, C.0.01.01, C.0.01.02, C.0.05.06, C.0.05.10, L.0.01.03, S.0.01.03, S.0.01.06, C.0.05.14, C.0.05.16|v.0.0.01|Draft|I.9.09.65|
 |Описание: API предложений мандата Coordinator и решений о требованиях в ЗПО.|
 
 |A.1.06.01|API|REST|TypeScript|src/api/plans/controller.ts|C.0.06.02, C.0.06.03, C.0.06.04, C.0.06.05, C.0.06.06, C.0.10.02, L.0.01.03, S.0.01.06, A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06|v.0.0.03|Draft|II.4|
@@ -4265,7 +4265,7 @@
 - **`membersCount`** — денормализация; источник правды — триггер в БД (D.4.01.07), `createCell` всегда ставит 0. |
 |ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.03 test-cells.ts (косвенно); I.9.04.67 test-capacity-cells.ts (прямо). |
 
-|C.0.04.02|CORE|Cells|TypeScript|src/core/cells/service.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.01, C.0.01.01, S.0.01.03, L.0.01.01, L.0.01.08, L.0.01.09|v.0.0.4|Draft|-|
+|C.0.04.02|CORE|Cells|TypeScript|src/core/cells/service.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.01, C.0.01.01, S.0.01.03, L.0.01.01, L.0.01.08, L.0.01.09, C.0.05.18|v.0.0.4|Draft|-|
 |Описание: **Сервис ячеек.** Дерево N×5, состав, роли: чтение (list/getById/getMembers/getChildren/buildTree через WITH RECURSIVE), создание (`createCellService` с проверкой родителя: level+1 и то же направление), добавление/удаление участников (`addMemberService`/`removeMemberService` с проверкой размера, направления, «не в другой ячейке»). **`members_count` — триггер в БД** (D.4.01.07). **Кэш дерева** инвалидируется по цепочке предков через `WITH RECURSIVE` (B1, B4). **Техдолг v0.0.01 закрыт в v0.0.02:** B1–B6. **v0.0.03:** `isCellCoordinator`/`isCellCoordinatorOrArchitect` (удалён дубль из других сервисов); `addMemberService` — запрет самоповышения (нельзя выдать себе `role_in_cell ≠ 'member'`). **v0.0.04:** проверка самоповышения вынесена в САМОЕ НАЧАЛО `addMemberService` (после `getById`; не тратим запросы на size/existing participant lookup, если запрос заведомо запрещён); семантика и сообщение не изменились. |
 |Публичный API:
 - `interface CellFilter { directionId?; level?; parentCellId?; rootsOnly? }`.
@@ -4605,7 +4605,7 @@
 |C.0.04.19|Core|WorkCells/RosterRules|TypeScript|src/core/work-cells/roster-rules.ts|C.0.01.02, C.0.04.16|v.0.0.01|Draft|A.1.49.02, A.1.49.03, C.0.04.20|
 |Описание: Чистые (без БД) правила ростера смены: шесть позиций (POSITION_KEYS: coordinator и worker_1…worker_5, WORKER_POSITION_KEYS), emptyRoster, parseRosterChanges (непустой список, позиции не повторяются, участник это UUID или null, vacancyReason только для свободной позиции и не пустая), applyRosterChanges, rosterDiff, hasEffectiveChange (изменение без эффекта версию не создаёт), summarizeRoster (coordinatorFilled, filledWorkers, vacantWorkers, vacantPositions). Названия позиций условны: позиция это место в конфигурации, а не профессия; ОТК позицией ростера не является. |
 
-|C.0.04.20|Core|WorkCells/Roster|TypeScript|src/core/work-cells/roster.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.19, C.1.01.01, C.1.08.02, C.1.10.02, C.1.11.02|v.0.0.01|Draft|A.1.49.01, C.0.04.17|
+|C.0.04.20|Core|WorkCells/Roster|TypeScript|src/core/work-cells/roster.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.19, C.1.01.01, C.1.08.02, C.1.10.02, C.1.11.02, C.0.05.13, C.0.05.15|v.0.0.01|Draft|A.1.49.01, C.0.04.17|
 |Описание: Сервис ростера смены (миграции 078 и 079). 10 функций: createInitialRoster, getCurrentRoster, getRosterVersion, getRosterHistory (изменения относительно предыдущей версии и подтверждение), getRosterAt (версия, действовавшая в момент, с validFrom, validUntil и confirmedAtInstant), getParticipantAssignment и listParticipantAssignments (назначения участника по текущим версиям, контракт для нарядов Фазы 4), changeRoster (expectedVersion, причина, изменения: новая неизменяемая версия со всеми шестью позициями, устаревшая версия отвергается, изменение без эффекта версию не создаёт), confirmRoster (только координатор текущей версии, повтор безопасен), evaluateRosterAgainstTaskPlan (справка с advisory: true: покрытие требований плана задачи общим контрактом паспорта evaluateRequiredAtom и evaluatePermitGap, решений о допуске не принимает). Права на изменение ростера сервис не проверяет (их проверяет слой API), кроме правила «подтверждает координатор версии». |
 
 |C.0.04.21|Test|WorkCells/ShiftRules|TypeScript|src/core/work-cells/shift-rules.test.ts|C.0.01.02, C.0.04.16, D.2.01.80|v.0.0.01|Draft|C.0.04.16, D.2.01.77|
@@ -4670,7 +4670,7 @@
 - **`Delegation` интерфейс** — объявлен здесь, но `DelegationStatus` не экспортируется; сервис использует литералы. |
 |ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.12 test-mandates.ts (прямо). |
 
-|C.0.05.02|CORE|Mandates|TypeScript|src/core/mandates/service.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.01.06, C.0.05.01, L.0.01.01, L.0.01.09, S.0.01.03|v.0.0.1|Draft|-|
+|C.0.05.02|CORE|Mandates|TypeScript|src/core/mandates/service.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.01.06, C.0.05.01, L.0.01.01, L.0.01.09, S.0.01.03, C.0.05.03|v.0.0.1|Draft|-|
 |Описание: **Сервис мандатов.** Выдача, ротация, отзыв, делегирование, cooldown. **Холодный период после завершения = сроку мандата** (I.4.1.8). При выдаче проверяются: конфликты ролей (`hasConflict`), срок (`validateTerm` по `maxTerms`), cooldown (`cooldowns` таблица). При ротации/отзыве/`processExpired` создаётся cooldown-запись через `calculateCooldown`. Ротация в транзакции: `mandates` → новый `mandates` → `cooldowns` → `rotations`. Инвалидация кэшей: RBAC (участник) + rights-matrix (глобально). `processExpired` — batch (LIMIT 500), ротация без преемника = просто `expired` + cooldown. |
 |Публичный API:
 - `interface MandateFilter { function?; directionId?; holderId?; status?; page?; perPage? }`.
@@ -4754,7 +4754,7 @@
 |C.0.05.05|Core|Mandates/CoordinatorScope|TypeScript|src/core/mandates/coordinator-mandate-scope.ts|C.0.01.02, C.0.01.04|v.0.0.01|Draft|C.0.05.04, C.0.05.06|
 |Описание: Область недельного мандата Coordinator (`CoordinatorMandateScope`, версия 1): направление, зона и ячейки (прежние и рабочие). `parseCoordinatorMandateScope` отвергает пустую область (она не означает «всё»), неизвестные поля, чужую версию, повторы, не UUID и пустую или слишком длинную зону; идентификаторы приводятся к нижнему регистру. Чистый модуль без БД. |
 
-|C.0.05.06|Core|Mandates/CoordinatorMandate|TypeScript|src/core/mandates/coordinator-mandate.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.01.06, C.0.04.16, C.0.05.01, C.0.05.02, C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, L.0.01.01, L.0.01.09, S.0.01.03|v.0.0.01|Draft|—|
+|C.0.05.06|Core|Mandates/CoordinatorMandate|TypeScript|src/core/mandates/coordinator-mandate.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.01.06, C.0.04.16, C.0.05.01, C.0.05.02, C.0.05.03, C.0.05.04, C.0.05.05, C.0.05.07, L.0.01.01, L.0.01.09, S.0.01.03, C.1.04.02, C.0.05.11|v.0.0.01|Draft|—|
 |Описание: Жизненный цикл недельного мандата Coordinator. **3 функции**: `proposeCoordinatorMandate` (предложение со сроком ответа, мандат `proposed` прав не даёт; пригодность проверяет gate, переданный зависимостью, по умолчанию закрытый; снимок решения пишется в событие `proposed`), `acceptCoordinatorMandate` (только адресат; заново проверяются допуск и пригодность; один момент принятия для `accepted_at`, `valid_from` и `expires_at` = принятие плюс 168 часов), `declineCoordinatorMandate` (статус `revoked`, событие `declined`, cooldown нет). Всё под блокировкой держателя; второе открытое предложение отклоняется уникальным индексом (`coordinator_mandate_already_open`). Просроченное предложение закрывает `processExpired` событием `lapsed`. Права выдающего проверяет слой API. |
 
 |C.0.05.07|Core|Mandates/CoordinatorRules|TypeScript|src/core/mandates/coordinator-mandate-rules.ts|—|v.0.0.01|Draft|C.0.05.06|
@@ -4775,7 +4775,7 @@
 |C.0.05.12|Test|Mandates/EligibilityRules|TypeScript|src/core/mandates/coordinator-eligibility-rules.test.ts|C.0.05.09|v.0.0.01|Draft|C.0.05.09|
 |Описание: unit-тесты статусов пригодности и их приоритета.|
 
-|C.0.05.13|Core|Mandates/CoordinatorRosterShadow|TypeScript|src/core/mandates/coordinator-roster-shadow.ts|C.0.01.04, C.0.01.05, C.0.05.05, C.0.05.11, C.1.04.02, L.0.01.05, L.0.01.09|v.0.0.01|Draft|C.0.04.20|
+|C.0.05.13|Core|Mandates/CoordinatorRosterShadow|TypeScript|src/core/mandates/coordinator-roster-shadow.ts|C.0.01.04, C.0.01.05, C.0.05.05, C.0.05.11, C.1.04.02, L.0.01.05, L.0.01.09, C.0.04.18, C.0.05.15|v.0.0.01|Draft|C.0.04.20|
 |Описание: теневая проверка назначения координатора смены с записью в журнал аудита.|
 
 |C.0.05.14|Core|Mandates/CoordinatorAssignmentRules|TypeScript|src/core/mandates/coordinator-assignment-rules.ts|—|v.0.0.01|Draft|C.0.05.16, C.0.05.17|
@@ -4790,7 +4790,7 @@
 |C.0.05.17|Test|Mandates/AssignmentRules|TypeScript|src/core/mandates/coordinator-assignment-rules.test.ts|C.0.05.14|v.0.0.01|Draft|C.0.05.14|
 |Описание: unit-тесты окон назначений.|
 
-|C.0.05.18|Core|Mandates/CoordinatorCellShadow|TypeScript|src/core/mandates/coordinator-cell-shadow.ts|C.0.01.01|v.0.0.01|Draft|C.0.04.02|
+|C.0.05.18|Core|Mandates/CoordinatorCellShadow|TypeScript|src/core/mandates/coordinator-cell-shadow.ts|C.0.01.01, L.0.01.09, L.0.01.05, C.0.01.05, C.0.01.04|v.0.0.01|Draft|C.0.04.02|
 |Описание: теневое сравнение метки role_in_cell с мандатом Coordinator, в журнал идут только расхождения.|
 
 |C.0.06.01|CORE|Plans|TypeScript|src/core/plans/entity.ts|C.0.01.02, C.0.01.04|v.0.0.1|Draft|-|
@@ -16518,10 +16518,10 @@
 |↘ ПРЕДОСТАВЛЯЕТ: участие в изменении ядра без API-клиента.
 |2026-10-26: UI предложений — создание, обсуждение, возражения, решение, PR, принятие.
 
-|F.4.02.39|Frontend|Page|TypeScript|src/web/pages/MyShifts.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.36|v.0.0.01|Draft|F.4.01.01|
+|F.4.02.39|Frontend|Page|TypeScript|src/web/pages/MyShifts.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.36, F.4.11.04, F.4.99.11|v.0.0.01|Draft|F.4.01.01|
 |Описание: Страница «Мои смены» (`/work-cells/mine`, пункт меню всем). Берёт `GET /me/assignments` с окном «от»: ближайшие (от 12 часов назад) или прошедшие за 30 дней. Строка: дата и слот UTC (`shiftText`) со ссылкой на `/shifts/:id`, позиция, версия состава, бейджи «состав подтверждён», «не подтверждён», «отменена». Координатору неподтверждённой версии действующей смены показывает кнопку «Подтвердить состав» (`POST …/confirm`); остальное решает сервер. Тексты ошибок через `errorText`. |
 
-|F.4.02.40|Frontend|Page|TypeScript|src/web/pages/ShiftPage.tsx|F.4.11.01, F.4.11.02, F.4.11.03, F.4.99.03, F.4.99.10, F.4.99.11, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.35, F.4.99.36|v.0.0.01|Draft|F.4.01.01|
+|F.4.02.40|Frontend|Page|TypeScript|src/web/pages/ShiftPage.tsx|F.4.11.01, F.4.11.02, F.4.11.03, F.4.99.03, F.4.99.10, F.4.99.11, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.35, F.4.99.36, F.4.11.04|v.0.0.01|Draft|F.4.01.01|
 |Описание: Страница смены (`/shifts/:id`). Интервал и основание, текущий состав (F.4.11.02), подтверждение версии (кнопка только координатору неподтверждённой версии), история версий состава и событий смены, справка о покрытии плана задачи по запросу (помечена как справка, а не решение о допуске). Форма «Изменить состав» (координатор: рабочие позиции; архитектор и совет: все) назначает участника или освобождает позицию с причиной (болезнь, ЧП); люди выбираются через F.4.99.35 либо вводится ID. Блок переноса и отмены смены (выбор даты UTC и слота, перенос только в свободный слот, причина обязательна, подтверждение отмены) только для архитектора и совета; у отменённой смены управления нет. Элементы показываются по `editRights` (подсказка), права проверяет API. |
 
 |F.4.02.41|Frontend|Page|TypeScript|src/web/pages/WorkCellsPage.tsx|F.4.11.03, F.4.99.03, F.4.99.11, F.4.99.12, F.4.99.20, F.4.99.23, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.36|v.0.0.01|Draft|F.4.01.01|
@@ -16802,7 +16802,7 @@
 ТЕСТОВОЕ ПОКРЫТИЕ: прямой тест не указан.|
 |2026-10-24: список участников прокручивается отдельно от карточки (listScroll, overflowY: auto) — при сотне строк нижние строки и пагинация были недоступны. Добавлена dev-кнопка «Войти как» (A.1.39.01) с сохранением своей сессии.
 
-|F.4.04.04|Web|Admin Mandates|TypeScript|src/web/pages/admin/MandatesPage.tsx|F.4.99.02, F.4.99.03, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.20, F.4.99.12, F.4.04.09|v.0.0.01|Draft|F.4.01.01, F.4.04.01, A.1.35.01, A.1.05.01|
+|F.4.04.04|Web|Admin Mandates|TypeScript|src/web/pages/admin/MandatesPage.tsx|F.4.99.02, F.4.99.03, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.20, F.4.99.12, F.4.04.09, F.4.99.05|v.0.0.01|Draft|F.4.01.01, F.4.04.01, A.1.35.01, A.1.05.01|
 |Описание: Мандаты — список + фильтры (function/status/direction_id/holder_id) + создание (CreateMandateModal → POST /admin/delegate) + side panel с ротацией (POST /mandates/:id/rotate) и отзывом (DELETE /mandates/:id?reason=…). Состояние в URL: function/status/direction_id/holder_id/page/selected. Использует ParticipantPicker (F.4.04.09).статус «Предложен» и подпись функции «Координатор».|
 |Публичный API:
 - `export function MandatesPage(): ReactElement`.
@@ -18189,7 +18189,7 @@
 |F.4.11.03|Web|WorkCells/Styles|TypeScript|src/web/components/work-cells/styles.ts|F.4.99.05|v.0.0.01|Draft|F.4.02.39, F.4.02.40, F.4.02.41, F.4.11.01, F.4.11.02|
 |Описание: Общие стили экранов рабочих ячеек на токенах темы (colors, spacing, fontSize, radius): страница, строка, список, поля ввода, сообщения об успехе и ошибке. |
 
-|F.4.11.04|Web|Components/CoordinatorMandates|TSX|src/web/components/work-cells/CoordinatorMandates.tsx|F.4.99.38|v.0.0.01|Draft|—|
+|F.4.11.04|Web|Components/CoordinatorMandates|TSX|src/web/components/work-cells/CoordinatorMandates.tsx|F.4.99.38, F.4.99.12, F.4.99.20, F.4.99.35, F.4.99.36, F.4.99.24, F.4.99.25, F.4.99.03, F.4.11.01, F.4.11.03|v.0.0.01|Draft|—|
 |Описание: карточки мандата координатора на экранах «Мои смены» и смены.|
 
 |F.4.98.01|Frontend|Page|React|src/web/pages/Workspace.tsx|F.4.99.27, F.4.99.28, F.4.99.03, F.4.99.04, F.4.99.05, F.4.99.12, F.4.99.13, C.0.26.02, W.2.05.01|v.0.0.02|Draft|VIII.1, I.1.10|
@@ -32928,16 +32928,16 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 |I.9.09.63|Test|Mandates/SmokeCoordinator|TypeScript|scripts/test-coordinator-mandates.ts|C.0.01.01, C.0.01.02, C.0.05.01, C.0.05.02, C.0.05.04, C.0.05.06, D.2.01.81, D.2.01.82, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.03|v.0.0.01|Draft|C.0.05.02, C.0.05.06, D.2.01.82|
 |Описание: Smoke мандата Coordinator и выдачи мандатов (миграции 081, 082): прямой DB-скрипт на Postgres и Redis, **67 проверок**. Общий путь выдачи закрыт для Coordinator в любом регистре, делегирование и ротация тоже; предложение без пригодности не создаёт мандат (закрытая проверка и шесть статусов); принятие только адресатом, повторная проверка пригодности, срок ровно 168 часов, роль появляется только после принятия; отказ и отзыв предложения без cooldown; истечение предложения и мандата, повторная обработка не дублирует события; ограничения БД без сервиса (форма мандата, один открытый мандат, защита истории, каскад вместе с мандатом); ротация обычной роли проверяет преемника, переносит scope и conditions; гонки (регрессия дефекта preflight): 5 раундов по 8 параллельных выдач роли с лимитом одного срока дают ровно один мандат, конфликтующие роли не уживаются, параллельные предложения и принятия. Проверен 11 мутациями. Следы остаются (убирает I.9.09.62, участники `smoke-cm-…` остаются). |
 
-|I.9.09.64|Test|Mandates/SmokeDirectionDecisions|TypeScript|scripts/test-direction-decisions.ts|C.0.01.02, C.0.05.10, C.0.05.11, D.2.01.83, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.05.10, C.0.05.11, D.2.01.83|
+|I.9.09.64|Test|Mandates/SmokeDirectionDecisions|TypeScript|scripts/test-direction-decisions.ts|C.0.01.02, C.0.05.10, C.0.05.11, D.2.01.83, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, I.9.09.67|v.0.0.01|Draft|C.0.05.10, C.0.05.11, D.2.01.83|
 |Описание: смоук решений по зонам, прав записи, неизменяемости и проверки пригодности на настоящей БД.|
 
-|I.9.09.65|Test|Mandates/SmokeCoordinatorApi|TypeScript|scripts/test-coordinator-api.ts|C.0.01.01, C.0.01.05, C.0.04.17, C.0.04.20, C.0.05.06, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01|v.0.0.01|Draft|A.1.05.02, C.0.05.13|
+|I.9.09.65|Test|Mandates/SmokeCoordinatorApi|TypeScript|scripts/test-coordinator-api.ts|C.0.01.01, C.0.01.05, C.0.04.17, C.0.04.20, C.0.05.06, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01, C.0.04.02, C.0.05.16, I.9.09.67|v.0.0.01|Draft|A.1.05.02, C.0.05.13|
 |Описание: смоук API предложений, боевой проверки и теневого режима.|
 
-|I.9.09.66|Test|Mandates/SmokeCoordinatorAssignments|TypeScript|scripts/test-coordinator-assignments.ts|C.0.04.17, C.0.04.20, C.0.05.04, C.0.05.06, C.0.05.16, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.05.16, D.2.01.84|
+|I.9.09.66|Test|Mandates/SmokeCoordinatorAssignments|TypeScript|scripts/test-coordinator-assignments.ts|C.0.04.17, C.0.04.20, C.0.05.04, C.0.05.06, C.0.05.16, I.9.09.44, L.0.01.09, L.0.01.12, I.9.09.67|v.0.0.01|Draft|C.0.05.16, D.2.01.84|
 |Описание: смоук мандата в ростере, назначений и обязанностей.|
 
-|I.9.09.67|Test|Smoke/Participant|TypeScript|scripts/lib/smoke-participant.ts|—|v.0.0.01|Draft|I.9.09.64, I.9.09.65, I.9.09.66|
+|I.9.09.67|Test|Smoke/Participant|TypeScript|scripts/lib/smoke-participant.ts|L.0.01.09|v.0.0.01|Draft|I.9.09.64, I.9.09.65, I.9.09.66|
 |Описание: создание тестового участника смоуков с подбором свободного номера.|
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
@@ -33916,7 +33916,7 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 - `runStatusSchema`/`goodTypeSchema`/`projectResourceSignRoleSchema` — дублируют entity-типы.
 ТЕСТОВОЕ ПОКРЫТИЕ: косвенно через I.9.04.47, I.9.04.01, I.9.04.24, I.9.04.07, I.9.04.17, I.9.04.09, I.9.04.11, I.9.04.23.
 
-|L.0.01.04|Lib|Common|TypeScript|src/lib/format.ts|C.0.01.04, ID для src/core/roles.ts не определён|v.0.0.01|Draft|—|
+|L.0.01.04|Lib|Common|TypeScript|src/lib/format.ts|C.0.01.04, ID для src/core/roles.ts не определён, C.0.01.01|v.0.0.01|Draft|—|
 |Описание: Форматирование данных для отображения. Числа, Потоки, проценты, размеры, списки, склонения, статусы, приоритеты, роли, названия Направлений, диапазоны. Локализация — русский язык. Все функции чистые.
 |Публичный API:
 - `export function formatNumber(n: number, decimals = 0): string` — разделитель тысяч пробелом, десятичный разделитель — запятая.
@@ -38262,6 +38262,9 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |X.0.01.41.16|Docs|Core/DomainDecisions|Markdown|docs/xartia-core-implementation/phase-3-domain-decisions.md|X.0.01.41.03, X.0.01.41.15|v.0.0.1|Draft|-|
 |Описание: Фаза 3, этап 1: доменные решения и контракты (черновик, код не менялся). Решения владельца D1–D7 от 2026-12-19 и 2026-12-20 (сетка из четырёх UTC-слотов в БД, атомы координации через существующий gate, предложение и принятие мандата, код как источник политики роли, метка role_in_cell без полномочий, интерфейс в существующих экранах, делегирование Coordinator запрещено). Три условия положительного пути (атомы, хранилище решений, доступность из participant_day_plans), проектные решения: миграция сетки слотов NOT VALID, роль COORDINATOR с политикой 7 суток без cooldown, статус proposed и события mandate_events, транзакционная выдача с advisory-блокировкой, хранилище решений о направлении и ЗПО с объявленными требованиями зоны, единый eligibility gate (отображение профиля Фазы 1 в семь статусов и приоритет), scope без глобального значения, три вида назначения, безопасный теневой переход с метки на мандат. Уточнённый план из семи этапов и список открытых вопросов. |
+
+|X.0.01.41.17|Docs|Core/ExecutionReport|Markdown|docs/xartia-core-implementation/phase-3-execution-report.md|X.0.01.41.16|v.0.0.1|Draft|-|
+|Описание: отчёт о выполнении Фазы 3: этапы, миграции, проверки, сверка с критериями приёмки, правки родительского плана.|
 
 |X.0.01.41.21|Docs|Core/TaskF01|Markdown|docs/xartia-core-implementation/таск/TASK-F01 — APIDB GAP-аудит сквозной матрицы действий и событий.md|-|v.0.1|Draft|-|
 |Описание: TASK-F01 v0.1: API/DB GAP-аудит сквозной матрицы действий и событий по снимку репозитория от 2026-11-15 (режим READ / ANALYZE ONLY). Методика, сводная матрица GAP, подробные результаты, проверка событий, архитектурные противоречия, что можно сохранить, карта требуемых изменений, вопросы до проектирования API, рекомендуемый порядок работ. Снимок предшествует Фазам 1 и 2 и не пересматривается; в начале документа примечание от 2026-12-01. |
