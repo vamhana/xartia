@@ -4778,6 +4778,18 @@
 |C.0.05.13|Core|Mandates/CoordinatorRosterShadow|TypeScript|src/core/mandates/coordinator-roster-shadow.ts|C.0.01.04, C.0.01.05, C.0.05.05, C.0.05.11, C.1.04.02, L.0.01.05, L.0.01.09|v.0.0.01|Draft|C.0.04.20|
 |Описание: теневая проверка назначения координатора смены с записью в журнал аудита.|
 
+|C.0.05.14|Core|Mandates/CoordinatorAssignmentRules|TypeScript|src/core/mandates/coordinator-assignment-rules.ts|—|v.0.0.01|Draft|C.0.05.16, C.0.05.17|
+|Описание: чистые правила окон назначений координатора.|
+
+|C.0.05.15|Core|Mandates/RosterMandate|TypeScript|src/core/mandates/roster-mandate.ts|C.0.01.04, C.0.04.18|v.0.0.01|Draft|C.0.04.20, C.0.05.13|
+|Описание: поиск действующего мандата для позиции координатора смены.|
+
+|C.0.05.16|Core|Mandates/CoordinatorAssignments|TypeScript|src/core/mandates/coordinator-assignments.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.05.04, C.0.05.05, C.0.05.11, C.0.05.14, C.1.04.02, L.0.01.09|v.0.0.01|Draft|I.9.09.66|
+|Описание: назначения координатора и читающий интерфейс обязанностей.|
+
+|C.0.05.17|Test|Mandates/AssignmentRules|TypeScript|src/core/mandates/coordinator-assignment-rules.test.ts|C.0.05.14|v.0.0.01|Draft|C.0.05.14|
+|Описание: unit-тесты окон назначений.|
+
 |C.0.06.01|CORE|Plans|TypeScript|src/core/plans/entity.ts|C.0.01.02, C.0.01.04|v.0.0.1|Draft|-|
 |Описание: **Доменная сущность План реализации.** Содержит задачи, сроки, критерии. Кризисный (`type='crisis'`) и ПТТ (`type='dissident'`) имеют расширенные поля. `Plan` — id/externalId/type/title/expectedResult/leadDirectionId/signalId/curatorId/status/criteria/checkpoints/stopConditions/approvedBy/approvedAt. Жизненный цикл: `draft → approved → in_progress → completed/cancelled`. `createPlan` валидирует title, expectedResult; для `crisis` требует `criteria.scenario` (сценарий мобилизации). `canBeApproved`/`approvePlan`/`activatePlan` — переходы статусов. `formatPlanExternalId(date, number)` — `PLAN-YYYY-MM-DD-NNN`. |
 |Публичный API:
@@ -14137,6 +14149,9 @@
 
 |D.2.01.83|DB|Migration|SQL|db/migrations/083_direction_decisions.sql|—|v.0.0.01|Draft|C.0.05.10|
 |Описание: таблица решений о требованиях к координатору в зонах ЗПО, только дополнение, проверка принадлежности тем ЗПО.|
+
+|D.2.01.84|DB|Migration|SQL|db/migrations/084_coordinator_assignments.sql|—|v.0.0.01|Draft|C.0.05.16|
+|Описание: ссылка на мандат в позиции ростера и таблица назначений координатора.|
 
 |F.4.01.01|Frontend|App|React|src/web/App.tsx|F.4.01.02, F.4.01.03, F.4.01.04, F.4.99.09, F.4.99.11, F.4.99.12, F.4.99.13, F.4.99.17, F.4.04.01, F.4.04.02–07, **F.4.04.10**, F.4.02.15, F.4.02.17, F.4.02.24|v.0.0.06|Draft|—|
 |Описание: Точка входа web-приложения. QueryClientProvider + BrowserRouter. Все защищённые маршруты — RequireAuth + Layout. Вложенная группа `/admin` с **7 дочерними роутами** (WebhooksPage добавлена). **Добавлены маршруты `/psy`, `/chat`, `/automation`, `/quanta`**. Корень `/` редиректит на `/workspace`. Публичные: /login, /register, /waiting/:request_id. |
@@ -32906,6 +32921,9 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 
 |I.9.09.65|Test|Mandates/SmokeCoordinatorApi|TypeScript|scripts/test-coordinator-api.ts|C.0.01.01, C.0.01.05, C.0.04.17, C.0.04.20, C.0.05.06, I.9.09.44, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01|v.0.0.01|Draft|A.1.05.02, C.0.05.13|
 |Описание: смоук API предложений, боевой проверки и теневого режима.|
+
+|I.9.09.66|Test|Mandates/SmokeCoordinatorAssignments|TypeScript|scripts/test-coordinator-assignments.ts|C.0.04.17, C.0.04.20, C.0.05.04, C.0.05.06, C.0.05.16, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.05.16, D.2.01.84|
+|Описание: смоук мандата в ростере, назначений и обязанностей.|
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
 |Описание: Единый .gitignore для монорепо XartIA Charter 5.0. Исключает артефакты сборки, секреты, IDE/OS-файлы, локальные docker-тома, terraform/k8s-конфиги, мобильные артефакты и подписи целостности. Обеспечивает обязательное требование «секреты вне git» (I.10.02.01) и оставление .env.example в репозитории как контракта конфигурации.|
