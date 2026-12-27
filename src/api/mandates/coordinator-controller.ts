@@ -19,7 +19,7 @@ import {
   declineCoordinatorMandate,
   proposeCoordinatorMandate,
 } from '../../core/mandates/coordinator-mandate.js';
-import { recordDirectionDecision } from '../../core/mandates/direction-decisions.js';
+import { listDirectionDecisions, recordDirectionDecision } from '../../core/mandates/direction-decisions.js';
 import { Role, ROLE_HIERARCHY } from '../../core/roles.js';
 import { uuidSchema, uuidIdParams } from '../../lib/validators.js';
 import { mustGetLimit } from '../../security/rate-limit.js';
@@ -64,6 +64,8 @@ const assignmentBody = z.object({
 }).strict();
 
 const cancelBody = z.object({ reason: z.string().min(1).max(500) }).strict();
+
+const decisionsQuery = z.object({ direction_id: uuidSchema });
 
 const obligationsQuery = z.object({
   participant_id: uuidSchema.optional(),
@@ -137,6 +139,12 @@ export async function registerCoordinatorRoutes(app: FastifyInstance): Promise<v
     const b = req.body as z.infer<typeof declineBody>;
     const m = await declineCoordinatorMandate(p.id, getAuthContext(req).participantId, b.reason);
     reply.send({ ...m, audit_id: req.auditId });
+  });
+
+  // Решения по зонам это правила, а не персональные данные: читать может любой вошедший участник.
+  app.get('/direction-decisions', { preHandler: [authMiddleware, validateQuery(decisionsQuery)] }, async (req, reply) => {
+    const q = req.query as z.infer<typeof decisionsQuery>;
+    reply.send({ data: await listDirectionDecisions(q.direction_id), audit_id: req.auditId });
   });
 
   app.post('/direction-decisions', { preHandler: [authMiddleware, writeLimit, validateBody(decisionBody)] }, async (req, reply) => {

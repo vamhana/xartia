@@ -176,3 +176,39 @@ describe('рабочие ячейки (архитектор и совет)', () 
     expect(has(html, 'У задачи пока нет рабочих ячеек'), 'пустое состояние до выбора задачи').toBe(false);
   });
 });
+
+describe('мандат координатора в экранах смен', () => {
+  const offer = {
+    id: 'm1', function: 'COORDINATOR', holderId: COORD, status: 'proposed', expiresAt: '2098-05-01T00:00:00.000Z',
+    offerExpiresAt: '2098-05-01T00:00:00.000Z', scope: { zoneId: 'zone-a', cells: { workCellIds: ['c'] } },
+  };
+  const page = (qc: QueryClient, path: string): string => renderToString(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/shifts/:id" element={<ShiftPage />} />
+          <Route path="/work-cells/mine" element={<MyShiftsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  it('адресату предложены оба ответа; без предложения карточки нет', () => {
+    const qc = login(COORD, ['ASSOCIATED']);
+    expect(page(qc, '/work-cells/mine')).not.toContain('Мандат координатора');
+    qc.setQueryData(['mandates', 'mine', COORD], { data: [offer] });
+    const html = page(qc, '/work-cells/mine');
+    expect(html).toContain('Принять мандат');
+    expect(html).toContain('Отказаться');
+  });
+
+  it('предлагать мандат на странице смены может только архитектор или совет', () => {
+    for (const [who, role, visible] of [[ADMIN, 'FIRST_ARCHITECT', true], [OUTSIDER, 'ASSOCIATED', false]] as const) {
+      const qc = login(who, [role]);
+      qc.setQueryData(['shift', SHIFT], shift());
+      qc.setQueryData(['shift', SHIFT, 'roster'], roster());
+      qc.setQueryData(['mandates', 'cells'], { data: [offer] });
+      expect(page(qc, `/shifts/${SHIFT}`).includes('Предложить мандат')).toBe(visible);
+    }
+  });
+});

@@ -11,6 +11,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Spinner } from '../components/ui/Spinner';
+import { CellCoordinatorMandates } from '../components/work-cells/CoordinatorMandates';
 import { ParticipantPicker } from '../components/work-cells/ParticipantPicker';
 import { RosterTable } from '../components/work-cells/RosterTable';
 import { s } from '../components/work-cells/styles';
@@ -191,6 +192,10 @@ export function ShiftPage(): ReactElement {
               <div style={{ ...s.muted, marginTop: 8 }}>Позицию координатора меняют только архитектор и совет.</div>
             )}
           </Card>
+        )}
+
+        {isAdmin && shift.status !== 'cancelled' && (
+          <CellCoordinatorMandates workCellId={shift.workCellId} people={people.people} unavailable={people.unavailable} label={people.label} />
         )}
 
         {can?.canManageShift && (

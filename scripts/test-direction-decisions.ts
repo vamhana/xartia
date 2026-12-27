@@ -14,6 +14,7 @@ import { newUUID } from '../src/lib/id.js';
 import { gracefulShutdown } from '../src/lib/shutdown.js';
 
 import { refuseProduction } from './lib/refuse-production.js';
+import { insertSmokeParticipant } from './lib/smoke-participant.js';
 
 const RUN = Date.now().toString(36);
 let failed = 0;
@@ -37,12 +38,7 @@ async function main(): Promise<void> {
   ))[0];
   if (!architect || !direction) { throw new Error('нужны архитектор и направление с ЗПО (seed-base)'); }
   // Свежий участник без ролей и мандатов (остаётся в БД, как и в прочих смоуках).
-  const outsider = (await query<{ id: string }>(
-    `INSERT INTO participants (external_id, direction_id, name, phone, phone_hash, password_hash)
-     VALUES ($1, $2, $3, $4, $5, 'x') RETURNING id`,
-    [`97${String(Date.now() % 1000).padStart(3, '0')}-1`, direction.id, `smoke-dd-${RUN}`,
-      `+700055${String(Date.now() % 100000).padStart(5, '0')}`, `smk-dd-${RUN}`],
-  ))[0]?.id as string;
+  const outsider = (await insertSmokeParticipant(direction.id, `smoke-dd-${RUN}`)).id;
   const topic = direction.zone_exclusive[0] as string;
   const zoneId = `smoke-dd-${RUN}`;
   const input: DirectionDecisionInput = {

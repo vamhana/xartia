@@ -19,6 +19,7 @@ import { query } from '../src/lib/db.js';
 import { gracefulShutdown } from '../src/lib/shutdown.js';
 
 import { refuseProduction } from './lib/refuse-production.js';
+import { insertSmokeParticipant } from './lib/smoke-participant.js';
 
 const RUN = Date.now().toString(36);
 let failed = 0;
@@ -44,12 +45,7 @@ async function main(): Promise<void> {
   const arch = (await q<{ id: string }>(`SELECT id FROM participants WHERE external_id = 'А00001-1'`))[0]?.id;
   const direction = (await q<{ id: string }>(`SELECT id FROM directions WHERE status = 'active' ORDER BY number LIMIT 1`))[0]?.id;
   if (!arch || !direction) { throw new Error('нужны архитектор и направление (seed-base)'); }
-  const holder = (await q<{ id: string }>(
-    `INSERT INTO participants (external_id, direction_id, name, phone, phone_hash, password_hash)
-     VALUES ($1, $2, $3, $4, $5, 'x') RETURNING id`,
-    [`95${String(Date.now() % 1000).padStart(3, '0')}-1`, direction, `smoke-ca-${RUN}`,
-      `+700033${String(Date.now() % 100000).padStart(5, '0')}`, `smk-ca-${RUN}`],
-  ))[0]?.id as string;
+  const holder = (await insertSmokeParticipant(direction, `smoke-ca-${RUN}`)).id;
   const newCell = async (): Promise<string> => {
     const task = (await q<{ id: string }>(
       `INSERT INTO tasks (external_id, direction_id, description, priority)
