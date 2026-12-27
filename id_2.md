@@ -18189,6 +18189,9 @@
 |F.4.11.03|Web|WorkCells/Styles|TypeScript|src/web/components/work-cells/styles.ts|F.4.99.05|v.0.0.01|Draft|F.4.02.39, F.4.02.40, F.4.02.41, F.4.11.01, F.4.11.02|
 |Описание: Общие стили экранов рабочих ячеек на токенах темы (colors, spacing, fontSize, radius): страница, строка, список, поля ввода, сообщения об успехе и ошибке. |
 
+|F.4.11.04|Web|Components/CoordinatorMandates|TSX|src/web/components/work-cells/CoordinatorMandates.tsx|F.4.99.38|v.0.0.01|Draft|—|
+|Описание: карточки мандата координатора на экранах «Мои смены» и смены.|
+
 |F.4.98.01|Frontend|Page|React|src/web/pages/Workspace.tsx|F.4.99.27, F.4.99.28, F.4.99.03, F.4.99.04, F.4.99.05, F.4.99.12, F.4.99.13, C.0.26.02, W.2.05.01|v.0.0.02|Draft|VIII.1, I.1.10|
 |Описание: Рабочая панель участника. Рендерит `/panels/me/render` через PanelCanvas в runtime-режиме (bare=true, interactive=false). Поддерживает несколько панелей через переключатель-табы; выбранная панель персистится в localStorage (ключ 'xartia.workspace.lastPanelId'). Контекст (normal / crisis / steel_bell) переключается автоматически при WS-событиях regime.*. Авторазмер экрана по ширине окна (useMemo без deps — только при маунте). При 404 (панель удалена, БД сброшена, распубликована) — очистка localStorage и повторный запрос без panel_id. Показывает warn-banner о missing/failed loader'ах.|
 |Публичный API:
@@ -20085,6 +20088,12 @@
 
 |F.4.99.37|Test|Lib|TypeScript|src/web/lib/work-cells.test.ts|F.4.99.36|v.0.0.01|Draft|F.4.99.36|
 |Описание: Unit-тесты F.4.99.36 (**16 тестов**): время в UTC, названия слотов, `slotToInterval` и `intervalToSlot` (обратимость, отказ для несуществующей даты и интервала вне сетки), `shiftText`, `editRights` для координатора, архитектора, постороннего, отменённой смены, неактуальной и подтверждённой версии, `buildRosterChange`, `errorText`. Проверены мутациями. |
+
+|F.4.99.38|Web|Lib/Coordinator|TypeScript|src/web/lib/coordinator.ts|—|v.0.0.01|Draft|F.4.99.39, F.4.11.04|
+|Описание: остаток срока мандата, открытые предложения и тексты отказов проверки пригодности.|
+
+|F.4.99.39|Test|Web/CoordinatorLib|TypeScript|src/web/lib/coordinator.test.ts|F.4.99.38|v.0.0.01|Draft|F.4.99.38|
+|Описание: unit-тесты показа мандата координатора.|
 
 |I.0.01.01|Infra|Docker|Dockerfile|docker/Dockerfile.api|I.0.01.02, M.0.01.06|v.0.0.01|Draft|—|
 |Описание: Dockerfile для Core API (Fastify + TypeScript). Multi-stage сборка (builder → runtime). Node 20 alpine. Non-root user. Минимальный образ.
@@ -32927,6 +32936,9 @@ Preflight чистит: direct-messages arch↔worker, scope-каналы, со�
 
 |I.9.09.66|Test|Mandates/SmokeCoordinatorAssignments|TypeScript|scripts/test-coordinator-assignments.ts|C.0.04.17, C.0.04.20, C.0.05.04, C.0.05.06, C.0.05.16, I.9.09.44, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.05.16, D.2.01.84|
 |Описание: смоук мандата в ростере, назначений и обязанностей.|
+
+|I.9.09.67|Test|Smoke/Participant|TypeScript|scripts/lib/smoke-participant.ts|—|v.0.0.01|Draft|I.9.09.64, I.9.09.65, I.9.09.66|
+|Описание: создание тестового участника смоуков с подбором свободного номера.|
 
 |I.10.01.01|Infra|Config|Text|.gitignore|—|v.0.0.01|Draft|—|
 |Описание: Единый .gitignore для монорепо XartIA Charter 5.0. Исключает артефакты сборки, секреты, IDE/OS-файлы, локальные docker-тома, terraform/k8s-конфиги, мобильные артефакты и подписи целостности. Обеспечивает обязательное требование «секреты вне git» (I.10.02.01) и оставление .env.example в репозитории как контракта конфигурации.|

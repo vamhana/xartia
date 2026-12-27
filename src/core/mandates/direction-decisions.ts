@@ -5,7 +5,7 @@
 
 import type { PoolClient } from 'pg';
 
-import { transaction } from '../../lib/db.js';
+import { query, transaction } from '../../lib/db.js';
 import { getEffectiveRoles } from '../../security/rbac.js';
 import { logAction } from '../audit.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
@@ -155,4 +155,13 @@ export async function latestDirectionDecision(
     [directionId, zoneId],
   )).rows[0];
   return row ? toDecision(row) : null;
+}
+
+/** Действующие решения направления (последняя версия каждой зоны): выбор зоны при предложении мандата. */
+export async function listDirectionDecisions(directionId: UUID): Promise<DirectionDecision[]> {
+  const rows = await query<Row>(
+    `SELECT DISTINCT ON (zone_id) * FROM direction_decisions WHERE direction_id = $1 ORDER BY zone_id, version DESC`,
+    [directionId],
+  );
+  return rows.map(toDecision);
 }

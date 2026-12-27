@@ -18,6 +18,7 @@ import { gracefulShutdown } from '../src/lib/shutdown.js';
 import { issueTokens } from '../src/security/jwt.js';
 
 import { refuseProduction } from './lib/refuse-production.js';
+import { insertSmokeParticipant } from './lib/smoke-participant.js';
 
 const BASE = process.env['API_URL'] ?? 'http://localhost:3000';
 const RUN = Date.now().toString(36);
@@ -37,13 +38,8 @@ async function api(token: string | null, path: string, body?: unknown): Promise<
 }
 const q = async (sql: string, p: unknown[] = []): Promise<any[]> => query(sql, p);
 
-async function participant(label: string, direction: string, i: number): Promise<{ id: string; token: string }> {
-  const ext = `96${String((Date.now() + i) % 1000).padStart(3, '0')}-1`;
-  const id = (await q(
-    `INSERT INTO participants (external_id, direction_id, name, phone, phone_hash, password_hash)
-     VALUES ($1, $2, $3, $4, $5, 'x') RETURNING id`,
-    [ext, direction, `smoke-capi-${RUN}-${label}`, `+700044${String((Date.now() + i) % 100000).padStart(5, '0')}`, `smk-capi-${RUN}-${i}`],
-  ))[0].id as string;
+async function participant(label: string, direction: string): Promise<{ id: string; token: string }> {
+  const { id, externalId: ext } = await insertSmokeParticipant(direction, `smoke-capi-${RUN}-${label}`);
   const { accessToken } = await issueTokens({ sub: id, externalId: ext, role: Role.ASSOCIATED, directionId: direction, sessionId: newUUID() });
   return { id, token: accessToken };
 }
@@ -56,14 +52,14 @@ async function scenario(phone: string, password: string): Promise<void> {
   const arch = { id: session.participant.id, token: session.access_token };
   const dir = (await q(`SELECT id, zone_exclusive FROM directions WHERE status = 'active' AND jsonb_array_length(zone_exclusive) > 0 ORDER BY number LIMIT 1`))[0];
   const direction = dir.id as string;
-  const holder = await participant('holder', direction, 1);
-  const outsider = await participant('outsider', direction, 2);
-  const plain = await participant('plain', direction, 3);
+  const holder = await participant('holder', direction);
+  const outsider = await participant('outsider', direction);
+  const plain = await participant('plain', direction);
 
   const taskId = (await q(
     `INSERT INTO tasks (external_id, direction_id, description, priority)
      VALUES ($1, $2, 'smoke-capi', (enum_range(NULL::priority_enum))[1]) RETURNING id`,
-    [`СМР-2097-01-01-${String(Date.now() % 1000).padStart(3, '0')}`, direction],
+    [`СМР-2097-${String(1 + Math.floor(Math.random() * 12)).padStart(2, '0')}-${String(1 + Math.floor(Math.random() * 28)).padStart(2, '0')}-${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`, direction],
   ))[0].id as string;
   const cell = await createWorkCell(arch.id, { taskId });
 
@@ -76,6 +72,10 @@ async function scenario(phone: string, password: string): Promise<void> {
   eq('1b. решение постороннего: 403', (await api(outsider.token, '/direction-decisions', decision)).status, 403);
   eq('1c. смежная компетенция: 422', (await api(arch.token, '/direction-decisions', { ...decision, competence_kind: 'adjacent' })).status, 422);
   eq('1d. решение архитектора: 201', (await api(arch.token, '/direction-decisions', decision)).status, 201);
+
+  const listed = await fetch(`${BASE}/direction-decisions?direction_id=${direction}`, { headers: { Authorization: `Bearer ${outsider.token}` } });
+  const zones = ((await listed.json()) as { data: Array<{ zoneId: string }> }).data.filter((d) => d.zoneId === zoneId);
+  eq('1e. чтение зон направления: 200, одна запись на зону', [listed.status, zones.length], [200, 1]);
 
   const scope = { version: 1, directionId: direction, zoneId, cells: { legacyCellIds: [], workCellIds: [cell.id] } };
   const offer = { holder_id: holder.id, scope, offer_expires_at: new Date(Date.now() + 86_400_000).toISOString() };

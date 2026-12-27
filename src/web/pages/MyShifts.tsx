@@ -10,15 +10,18 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Spinner } from '../components/ui/Spinner';
+import { MyCoordinatorMandates } from '../components/work-cells/CoordinatorMandates';
 import { s } from '../components/work-cells/styles';
 import { useApiQuery } from '../hooks/useApi';
 import { POSITION_LABELS, errorText, shiftText, type Assignment } from '../lib/work-cells';
+import { useUser } from '../store';
 
 export function MyShiftsPage(): ReactElement {
   const [showPast, setShowPast] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const qc = useQueryClient();
+  const user = useUser();
 
   // Окно считается один раз за показ страницы: иначе ключ запроса менялся бы при каждой перерисовке.
   const from = useMemo(
@@ -52,6 +55,9 @@ export function MyShiftsPage(): ReactElement {
           {showPast ? 'Только ближайшие' : 'Показать прошедшие (30 дней)'}
         </Button>
       </div>
+      {user && (
+        <div style={{ marginBottom: 12 }}><MyCoordinatorMandates userId={user.participant.id} /></div>
+      )}
       <Card title="Назначения" subtitle="Время в UTC. У отменённой смены назначение недействительно.">
         {q.isLoading ? <Spinner /> : q.isError ? (
           <div style={s.error}>{errorText(q.error)}</div>
