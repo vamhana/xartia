@@ -11,12 +11,12 @@ export function overlaps(a: Interval, b: Interval): boolean {
   return a.startsAt.getTime() < b.endsAt.getTime() && b.startsAt.getTime() < a.endsAt.getTime();
 }
 
-/** Код нарушения или null. Подготовка заканчивается до смены; покрытие не пересекает смену (§3.7). */
+/** Код нарушения или null. Подготовка заканчивается до смены; покрытие сигналов может идти во время смены. */
 export function windowProblem(kind: AssignmentKind, window: Interval, shift: Interval): string | null {
   if (window.endsAt.getTime() <= window.startsAt.getTime()) { return 'assignment_window_empty'; }
-  if (overlaps(window, shift)) { return 'assignment_window_overlaps_shift'; }
-  if (kind === 'shift_preparation' && window.endsAt.getTime() > shift.startsAt.getTime()) {
-    return 'preparation_must_end_before_shift';
+  if (kind === 'shift_preparation') {
+    if (overlaps(window, shift)) { return 'assignment_window_overlaps_shift'; }
+    if (window.endsAt.getTime() > shift.startsAt.getTime()) { return 'preparation_must_end_before_shift'; }
   }
   return null;
 }

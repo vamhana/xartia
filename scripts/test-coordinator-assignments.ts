@@ -108,6 +108,14 @@ async function main(): Promise<void> {
   eq('3b. обязанности: подготовка, смена, покрытие', duties.map((d) => d.kind),
     ['shift_preparation', 'roster_position', 'signal_coverage']);
 
+  eq('3c. покрытие во время своей смены разрешено',
+    await outcome(make({ kind: 'signal_coverage', startsAt: at(7), endsAt: at(8) })), 'ok');
+  const worked = await mkShift(await newCell(), 12);
+  const roster = await getCurrentRoster(worked);
+  await changeRoster(arch, worked, { expectedVersion: roster.version, reason: 'smoke', changes: [{ position: 'worker_1', participantId: holder }] });
+  eq('3d. покрытие поверх рабочей позиции отклонено',
+    await outcome(make({ kind: 'signal_coverage', startsAt: at(13), endsAt: at(14) })), 'assignment_interval_overlap');
+
   await cancelCoordinatorAssignment(cover.id, arch, 'smoke');
   eq('4a. отменённое назначение не занимает время', (await listCoordinatorObligations(holder, at(11), at(12))).length, 0);
   eq('4b. повторная отмена невозможна', (await outcome(cancelCoordinatorAssignment(cover.id, arch, 'smoke'))).endsWith('not found'), true);

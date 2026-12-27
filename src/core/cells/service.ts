@@ -33,6 +33,7 @@ import { redis } from '../../lib/redis.js';
 import { hasRole } from '../../security/rbac.js';
 import { logAction } from '../audit.js';
 import { NotFoundError, ConflictError, ForbiddenError, ValidationError } from '../errors.js';
+import { observeCellCoordinator } from '../mandates/coordinator-cell-shadow.js';
 import { Role } from '../roles.js';
 import type { UUID } from '../types.js';
 
@@ -474,5 +475,8 @@ export async function isCellCoordinatorOrArchitect(
   participantId: UUID,
 ): Promise<boolean> {
   if (await hasRole(participantId, Role.FIRST_ARCHITECT)) {return true;}
-  return isCellCoordinator(cellId, participantId);
+  const legacy = await isCellCoordinator(cellId, participantId);
+  // Фаза 3, теневой режим (§3.8): решает по-прежнему метка, расхождение с мандатом только пишется.
+  await observeCellCoordinator(cellId, participantId, legacy);
+  return legacy;
 }

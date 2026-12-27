@@ -20,9 +20,9 @@ describe('окна назначений координатора', () => {
     expect(windowProblem('shift_preparation', span(11, 12), shift)).toBe('preparation_must_end_before_shift');
     expect(windowProblem('shift_preparation', span(5, 7), shift)).toBe('assignment_window_overlaps_shift');
   });
-  it('покрытие сигналов не пересекает смену', () => {
+  it('покрытие сигналов может идти во время смены', () => {
     expect(windowProblem('signal_coverage', span(11, 12), shift)).toBeNull();
-    expect(windowProblem('signal_coverage', span(7, 8), shift)).toBe('assignment_window_overlaps_shift');
+    expect(windowProblem('signal_coverage', span(6, 10), shift)).toBeNull();
     expect(windowProblem('signal_coverage', span(12, 12), shift)).toBe('assignment_window_empty');
   });
 });

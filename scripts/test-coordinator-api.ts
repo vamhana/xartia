@@ -6,7 +6,9 @@
 import 'dotenv/config';
 
 import { flush } from '../src/core/audit.js';
-import { proposeCoordinatorMandate } from '../src/core/mandates/coordinator-mandate.js';
+import { isCellCoordinatorOrArchitect } from '../src/core/cells/service.js';
+import { createCoordinatorAssignment } from '../src/core/mandates/coordinator-assignments.js';
+import { acceptCoordinatorMandate, proposeCoordinatorMandate } from '../src/core/mandates/coordinator-mandate.js';
 import { Role } from '../src/core/roles.js';
 import { changeRoster, getCurrentRoster } from '../src/core/work-cells/roster.js';
 import { createShift, createWorkCell } from '../src/core/work-cells/service.js';
@@ -56,6 +58,7 @@ async function scenario(phone: string, password: string): Promise<void> {
   const direction = dir.id as string;
   const holder = await participant('holder', direction, 1);
   const outsider = await participant('outsider', direction, 2);
+  const plain = await participant('plain', direction, 3);
 
   const taskId = (await q(
     `INSERT INTO tasks (external_id, direction_id, description, priority)
@@ -95,15 +98,51 @@ async function scenario(phone: string, password: string): Promise<void> {
   const declined = await api(holder.token, `/coordinator-offers/${open.id}/decline`, { reason: 'smoke' });
   eq('3c. отказ адресата: 200, revoked', [declined.status, declined.data?.status], [200, 'revoked']);
 
+  // Назначения по HTTP: права и боевая проверка.
+  const gate = { evaluate: (r: { at: Date }) => Promise.resolve({ status: 'eligible' as const, reasons: [], evaluatedAt: r.at.toISOString(), snapshot: { gate: 'smoke' } }) };
+  const cellId = newUUID();
+  await q('INSERT INTO cells (id, level, number, direction_id) VALUES ($1, 0, $2, $3)', [cellId, `c${RUN}`.slice(0, 16), direction]);
+  const offered = await proposeCoordinatorMandate(
+    { holderId: holder.id, scope: { ...scope, cells: { legacyCellIds: [cellId], workCellIds: [cell.id] } }, offerExpiresAt: offer.offer_expires_at }, arch.id, { gate });
+  const mandate = await acceptCoordinatorMandate(offered.id, holder.id, { gate });
+  // Часы от начала следующих суток UTC: смены занимают только фиксированные слоты.
+  const soon = (h: number): string => new Date(Date.parse(new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) + h * 3_600_000).toISOString();
+  const near = await createShift(arch.id, { workCellId: cell.id, startsAt: soon(54), endsAt: soon(58), basis: 'smoke' });
+  const duty = { mandate_id: mandate.id, shift_id: near.id, kind: 'shift_preparation', starts_at: soon(46), ends_at: soon(47), reason: 'smoke' };
+  eq('5a. назначение посторонним: 403', (await api(outsider.token, '/coordinator-assignments', duty)).status, 403);
+  const own = await api(holder.token, '/coordinator-assignments', duty);
+  eq('5b. держатель, боевая проверка: 409', [own.status, own.data?.details?.reason], [409, 'coordinator_not_eligible']);
+  const made = await createCoordinatorAssignment({
+    mandateId: mandate.id, shiftId: near.id, kind: 'shift_preparation', startsAt: duty.starts_at, endsAt: duty.ends_at, reason: 'smoke',
+  }, arch.id, { gate });
+  const range = `from=${encodeURIComponent(soon(40))}&to=${encodeURIComponent(soon(60))}`;
+  const read = async (token: string, extra = ''): Promise<Res> => {
+    const res = await fetch(`${BASE}/coordinator-obligations?${range}${extra}`, { headers: { Authorization: `Bearer ${token}` } });
+    return { status: res.status, data: await res.json() };
+  };
+  eq('5c. свои обязанности видны', (await read(holder.token)).data?.data?.map((d: { kind: string }) => d.kind), ['shift_preparation']);
+  eq('5d. чужие постороннему: 403', (await read(outsider.token, `&participant_id=${holder.id}`)).status, 403);
+  eq('5e. отмена посторонним: 403', (await api(outsider.token, `/coordinator-assignments/${made.id}/cancel`, { reason: 'x' })).status, 403);
+  eq('5f. отмена держателем: 200', (await api(holder.token, `/coordinator-assignments/${made.id}/cancel`, { reason: 'x' })).status, 200);
+
+  // Старая метка role_in_cell: решение прежнее, расхождение пишется в журнал.
+  const mismatches = async (who: string): Promise<number> => {
+    await flush();
+    return (await q(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'cells.coordinator.shadow_mismatch' AND entity_id = $1 AND actor_id = $2`, [cellId, who]))[0].n;
+  };
+  eq('6a. мандат без метки: прав по-прежнему нет', await isCellCoordinatorOrArchitect(cellId, holder.id), false);
+  eq('6b. расхождение записано', await mismatches(holder.id), 1);
+  eq('6c. ни метки, ни мандата: записи нет', [await isCellCoordinatorOrArchitect(cellId, outsider.id), await mismatches(outsider.id)], [false, 0]);
+
   // Теневой режим: назначение проходит, результат в журнале.
   const day = new Date(Date.parse('2097-01-01T00:00:00Z') + (Date.now() % 20000) * 86_400_000).toISOString().slice(0, 10);
   const shift = await createShift(arch.id, { workCellId: cell.id, startsAt: `${day}T06:00:00Z`, endsAt: `${day}T10:00:00Z`, basis: 'smoke' });
   const before = await getCurrentRoster(shift.id);
   const after = await changeRoster(arch.id, shift.id, {
     expectedVersion: before.version, reason: 'smoke',
-    changes: [{ position: 'coordinator', participantId: holder.id }],
+    changes: [{ position: 'coordinator', participantId: plain.id }],
   });
-  eq('4a. назначение координатора не блокируется', after.positions.find((p) => p.positionKey === 'coordinator')?.participantId, holder.id);
+  eq('4a. назначение координатора не блокируется', after.positions.find((p) => p.positionKey === 'coordinator')?.participantId, plain.id);
   await flush();
   const log = await q(`SELECT new_value FROM audit_log WHERE action = 'rosters.coordinator.shadow_check' AND entity_id = $1`, [after.id]);
   eq('4b. в журнале: запрет сработал бы', [log.length, log[0]?.new_value?.would_allow, log[0]?.new_value?.reasons], [1, false, ['no_active_coordinator_mandate']]);
