@@ -1,9 +1,9 @@
 // Фаза 3, этап 5 — назначения координатора на подготовку смены и покрытие сигналов, и читающий
 // интерфейс обязанностей (phase-3-domain-decisions.md §3.7). Назначение не расширяет мандат.
-// Права на создание и отмену проверяет слой API (появится на этапе 6).
+// Права на создание и отмену проверяет слой API.
 // Кандидат ID: C.0.05.16 (закрепить в реестре на этапе 7 плана Фазы 3).
 
-import { transaction } from '../../lib/db.js';
+import { query, transaction } from '../../lib/db.js';
 import { logAction } from '../audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
 import { recordAccess } from '../passport/visibility.js';
@@ -77,6 +77,14 @@ export async function listCoordinatorObligations(
     (await client.query<ObligationRow>(OBLIGATIONS_SQL, [pid, a.toISOString(), b.toISOString()])).rows.map(toObligation));
 }
 
+/** Держатель мандата или назначения: нужен слою API для проверки прав. */
+export async function coordinatorHolderOf(source: 'mandate' | 'assignment', id: UUID): Promise<UUID | null> {
+  const sql = source === 'mandate'
+    ? `SELECT holder_id AS holder FROM mandates WHERE id = $1 AND function = 'COORDINATOR'`
+    : 'SELECT participant_id AS holder FROM coordinator_assignments WHERE id = $1';
+  return (await query<{ holder: string }>(sql, [id]))[0]?.holder ?? null;
+}
+
 export async function createCoordinatorAssignment(
   input: CoordinatorAssignmentInput, actorId: UUID,
   deps: AssignmentDeps = { gate: coordinatorEligibilityGate },
@@ -107,7 +115,10 @@ export async function createCoordinatorAssignment(
 
     const busy = (await client.query<ObligationRow>(
       OBLIGATIONS_SQL, [mandate.holder_id, window.startsAt.toISOString(), window.endsAt.toISOString()],
-    )).rows.map(toObligation);
+    )).rows.map(toObligation)
+      // Покрытие сигналов совместимо с собственной позицией координатора в той же смене.
+      .filter((o) => !(input.kind === 'signal_coverage' && o.kind === 'roster_position'
+        && o.shiftId === shiftId && o.positionKey === 'coordinator'));
     if (busy.length > 0) {
       throw new ConflictError('Окно пересекается с известными обязанностями участника', {
         reason: 'assignment_interval_overlap', obligations: busy,

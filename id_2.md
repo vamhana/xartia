@@ -4790,6 +4790,9 @@
 |C.0.05.17|Test|Mandates/AssignmentRules|TypeScript|src/core/mandates/coordinator-assignment-rules.test.ts|C.0.05.14|v.0.0.01|Draft|C.0.05.14|
 |Описание: unit-тесты окон назначений.|
 
+|C.0.05.18|Core|Mandates/CoordinatorCellShadow|TypeScript|src/core/mandates/coordinator-cell-shadow.ts|C.0.01.01|v.0.0.01|Draft|C.0.04.02|
+|Описание: теневое сравнение метки role_in_cell с мандатом Coordinator, в журнал идут только расхождения.|
+
 |C.0.06.01|CORE|Plans|TypeScript|src/core/plans/entity.ts|C.0.01.02, C.0.01.04|v.0.0.1|Draft|-|
 |Описание: **Доменная сущность План реализации.** Содержит задачи, сроки, критерии. Кризисный (`type='crisis'`) и ПТТ (`type='dissident'`) имеют расширенные поля. `Plan` — id/externalId/type/title/expectedResult/leadDirectionId/signalId/curatorId/status/criteria/checkpoints/stopConditions/approvedBy/approvedAt. Жизненный цикл: `draft → approved → in_progress → completed/cancelled`. `createPlan` валидирует title, expectedResult; для `crisis` требует `criteria.scenario` (сценарий мобилизации). `canBeApproved`/`approvePlan`/`activatePlan` — переходы статусов. `formatPlanExternalId(date, number)` — `PLAN-YYYY-MM-DD-NNN`. |
 |Публичный API:
