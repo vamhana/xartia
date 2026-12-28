@@ -38314,3 +38314,12 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |X.0.01.41.19|Docs|Core/DomainDecisions|Markdown|docs/xartia-core-implementation/phase-4-domain-decisions.md|X.0.01.41.18|v.0.0.01|Draft|-|
 |Описание: доменные решения Фазы 4.|
+
+|C.0.44.04|Core|WorkOrders/ParticipantPlan|TypeScript|src/core/work-orders/participant-plan.ts|C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.31.03, C.0.44.01, C.0.44.02, L.0.01.01|v.0.0.01|Draft|I.9.09.69|
+|Описание: подготовка участнику блоков личного плана по наряду смены.|
+
+|D.2.01.86|DB|Migration|SQL|db/migrations/086_day_plan_shift_links.sql|—|v.0.0.01|Draft|C.0.44.04, C.0.31.03|
+|Описание: связь блоков личного плана со сменой и версией наряда.|
+
+|I.9.09.69|Test|WorkOrders/SmokeDayPlan|TypeScript|scripts/test-shift-day-plans.ts|C.0.04.17, C.0.04.20, C.0.31.03, C.0.44.02, C.0.44.04, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.44.04, D.2.01.86|
+|Описание: смоук подготовки и подтверждения личного плана.|

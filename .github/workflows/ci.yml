@@ -328,6 +328,12 @@ jobs:
           set -o pipefail
           pnpm tsx scripts/test-work-orders.ts 2>&1 | tee /tmp/smoke-work-orders.log
 
+      # Фаза 4, этап 3: личный план по наряду смены (миграция 086).
+      - name: Smoke — личный план по наряду смены (миграция 086)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-shift-day-plans.ts 2>&1 | tee /tmp/smoke-shift-day-plans.log
+
       # Фаза 2, этап 6′-а: API рабочих ячеек, смен и ростеров по HTTP (авторизация, ошибки ядра, права
       # координатора на состав смены). Следы остаются (смены неизменяемы), смоук перезапускаем.
       - name: Smoke — API рабочих ячеек (этап 6′-а)
