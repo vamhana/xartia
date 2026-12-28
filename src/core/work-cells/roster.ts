@@ -118,7 +118,7 @@ const toState = (p: RosterPosition): PositionState => ({
   positionKey: p.positionKey, participantId: p.participantId, vacancyReason: p.vacancyReason,
 });
 
-async function lockShiftRoster(run: Run, shiftId: string): Promise<void> {
+export async function lockShiftRoster(run: Run, shiftId: string): Promise<void> {
   // Тот же ключ, что и в триггерах миграции 078: изменения и подтверждения одной смены выстраиваются в очередь.
   await run("SELECT pg_advisory_xact_lock(hashtextextended('roster_shift:' || $1::uuid::text, 0))", [shiftId]);
 }

@@ -38296,3 +38296,21 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 |X.0.01.41.98|DOCS|Catalog|Excel|docs/xartia-core-implementation/xartia_alignment_manifest.json|-|v.0.0.2|Draft|-|
 
 |X.0.01.41.99|DOCS|Catalog|Excel|docs/xartia-core-implementation/README_alignment_v0.6.md|-|v.0.0.2|Draft|-|
+
+|C.0.44.01|Core|WorkOrders/Rules|TypeScript|src/core/work-orders/rules.ts|—|v.0.0.01|Draft|C.0.44.02, C.0.44.03|
+|Описание: вычисляемое состояние версии наряда смены.|
+
+|C.0.44.02|Core|WorkOrders/Service|TypeScript|src/core/work-orders/service.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.01, L.0.01.09, S.0.01.03|v.0.0.01|Draft|I.9.09.68|
+|Описание: наряд смены: подготовка, передача и принятие версии.|
+
+|C.0.44.03|Test|WorkOrders/Rules|TypeScript|src/core/work-orders/rules.test.ts|C.0.44.01|v.0.0.01|Draft|C.0.44.01|
+|Описание: unit-тесты состояния наряда.|
+
+|D.2.01.85|DB|Migration|SQL|db/migrations/085_work_orders.sql|—|v.0.0.01|Draft|C.0.44.02|
+|Описание: таблицы наряда смены, версии неизменяемы.|
+
+|I.9.09.68|Test|WorkOrders/Smoke|TypeScript|scripts/test-work-orders.ts|C.0.01.05, C.0.04.17, C.0.04.20, C.0.44.02, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.44.02, D.2.01.85|
+|Описание: смоук наряда смены.|
+
+|X.0.01.41.19|Docs|Core/DomainDecisions|Markdown|docs/xartia-core-implementation/phase-4-domain-decisions.md|X.0.01.41.18|v.0.0.01|Draft|-|
+|Описание: доменные решения Фазы 4.|
