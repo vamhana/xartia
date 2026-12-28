@@ -40,6 +40,9 @@ export interface ParticipantDayBlock {
   position: number;
   status: BlockStatus;
   comment: string | null;
+  /** Фаза 4: смена и версия наряда, из которых взят производственный блок. */
+  shiftId: UUID | null;
+  workOrderVersionId: UUID | null;
 }
 
 export interface ParticipantDayPlan {
@@ -78,6 +81,8 @@ export interface DayBlockVersionRow {
   position: number;
   status: BlockStatus;
   comment: string | null;
+  shift_id: string | null;
+  work_order_version_id: string | null;
 }
 
 interface PlanRow {
@@ -105,6 +110,8 @@ function rowToBlock(r: DayBlockVersionRow): ParticipantDayBlock {
     position: r.position,
     status: r.status,
     comment: r.comment,
+    shiftId: r.shift_id,
+    workOrderVersionId: r.work_order_version_id,
   };
 }
 
@@ -112,7 +119,7 @@ async function loadBlocks(planId: UUID): Promise<ParticipantDayBlock[]> {
   const rows = await query<DayBlockVersionRow>(
     `SELECT id, kind, task_id, task_practice_id, learning_goal_id,
             teaching_assignment_id, planned_minutes, actual_minutes,
-            position, status, comment
+            position, status, comment, shift_id, work_order_version_id
        FROM participant_day_blocks
       WHERE day_plan_id = $1
       ORDER BY position, created_at`,
@@ -153,18 +160,20 @@ interface VersionSnapshot {
     position: number;
     status: BlockStatus;
     comment: string | null;
+    shiftId: string | null;
+    workOrderVersionId: string | null;
   }>;
   status: DayPlanStatus;
 }
 
-type TxClient = {
+export type TxClient = {
   query: <R = Record<string, unknown>>(
     text: string,
     params?: unknown[],
   ) => Promise<{ rows: R[]; rowCount: number | null }>;
 };
 
-async function hasAnyVersion(client: TxClient, planId: string): Promise<boolean> {
+export async function hasAnyVersion(client: TxClient, planId: string): Promise<boolean> {
   const r = await client.query<{ exists: boolean }>(
     `SELECT EXISTS(SELECT 1 FROM participant_day_plan_versions WHERE day_plan_id = $1) AS exists`,
     [planId],
@@ -172,7 +181,7 @@ async function hasAnyVersion(client: TxClient, planId: string): Promise<boolean>
   return r.rows[0]?.exists === true;
 }
 
-async function writeVersion(
+export async function writeVersion(
   client: TxClient,
   planId: UUID,
   reason: string,
@@ -181,7 +190,7 @@ async function writeVersion(
   const blocks = await client.query<DayBlockVersionRow>(
     `SELECT id, kind, task_id, task_practice_id, learning_goal_id,
             teaching_assignment_id, planned_minutes, actual_minutes,
-            position, status, comment
+            position, status, comment, shift_id, work_order_version_id
        FROM participant_day_blocks
       WHERE day_plan_id = $1
       ORDER BY position, created_at`,
@@ -211,6 +220,8 @@ async function writeVersion(
       position: Number(r.position),
       status: r.status,
       comment: r.comment,
+      shiftId: r.shift_id,
+      workOrderVersionId: r.work_order_version_id,
     })),
     status: p.status,
   };
@@ -430,6 +441,7 @@ export async function upsertDayPlan(input: {
   let planId: UUID | null = null;
   let previousStatus: DayPlanStatus | null = null;
   let versionWritten = 0;
+  const links = new Map<string, { shift_id: string; work_order_version_id: string }>();
 
   await transaction(async (client) => {
     const existing = await client.query<{
@@ -454,6 +466,13 @@ export async function upsertDayPlan(input: {
           'Исходное состояние (до миграции)', input.actorId,
         );
       }
+      // Связь со сменой сохраняется для тех же задач: блоки пересоздаются.
+      const linked = await client.query<{ task_id: string; shift_id: string; work_order_version_id: string }>(
+        `SELECT task_id, shift_id, work_order_version_id FROM participant_day_blocks
+          WHERE day_plan_id = $1 AND shift_id IS NOT NULL`,
+        [planId],
+      );
+      for (const r of linked.rows) { links.set(r.task_id, r); }
       // Удаляем блоки и вставляем новые.
       await client.query(
         `DELETE FROM participant_day_blocks WHERE day_plan_id = $1`,
@@ -489,14 +508,16 @@ export async function upsertDayPlan(input: {
         `INSERT INTO participant_day_blocks
            (id, day_plan_id, kind, task_id, task_practice_id,
             learning_goal_id, teaching_assignment_id, planned_minutes,
-            position, status, comment)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            position, status, comment, shift_id, work_order_version_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           newUUID(), planId, b.kind,
           b.taskId ?? null, b.taskPracticeId ?? null,
           b.learningGoalId ?? null, b.teachingAssignmentId ?? null,
           b.plannedMinutes, i, b.status ?? 'planned',
           b.comment ?? null,
+          (b.kind === 'production' ? links.get(b.taskId ?? '')?.shift_id : undefined) ?? null,
+          (b.kind === 'production' ? links.get(b.taskId ?? '')?.work_order_version_id : undefined) ?? null,
         ],
       );
     }
@@ -535,6 +556,8 @@ export async function confirmDayPlan(input: {
   let planId: UUID | null = null;
 
   await transaction(async (client) => {
+    // Сначала блокировки смен (тот же порядок, что при подготовке), потом строка плана.
+    const shifts = await lockLinkedShifts(client as unknown as TxClient, input.participantId, input.date);
     const cur = await client.query<{ id: string; status: DayPlanStatus }>(
       `SELECT id, status FROM participant_day_plans
         WHERE participant_id = $1 AND date = $2::date
@@ -552,6 +575,7 @@ export async function confirmDayPlan(input: {
     if (row.status !== 'draft') {
       throw new ConflictError(`Нельзя подтвердить план в статусе ${row.status}`);
     }
+    if (shifts > 0) { await assertSourcesCurrent(client as unknown as TxClient, planId); }
 
     if (!(await hasAnyVersion(client as unknown as TxClient, planId))) {
       await writeVersion(
@@ -584,6 +608,37 @@ export async function confirmDayPlan(input: {
   const plan = await getDayPlan(input.participantId, input.date);
   if (!plan) {throw new ConflictError('План не найден после confirm');}
   return plan;
+}
+
+async function lockLinkedShifts(client: TxClient, participantId: UUID, date: string): Promise<number> {
+  const rows = await client.query<{ shift_id: string }>(
+    `SELECT DISTINCT b.shift_id FROM participant_day_blocks b JOIN participant_day_plans p ON p.id = b.day_plan_id
+      WHERE p.participant_id = $1 AND p.date = $2::date AND b.shift_id IS NOT NULL ORDER BY 1`,
+    [participantId, date],
+  );
+  for (const r of rows.rows) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('roster_shift:' || $1::uuid::text, 0))", [r.shift_id]);
+  }
+  return rows.rows.length;
+}
+
+/** Версия наряда должна оставаться последней и принятой, а состав смены тем же. */
+async function assertSourcesCurrent(client: TxClient, planId: string): Promise<void> {
+  const stale = await client.query<{ shift_id: string }>(
+    `SELECT DISTINCT b.shift_id FROM participant_day_blocks b
+       JOIN work_order_versions v ON v.id = b.work_order_version_id
+      WHERE b.day_plan_id = $1 AND (
+        v.status <> 'accepted'
+        OR v.version <> (SELECT max(x.version) FROM work_order_versions x WHERE x.work_order_id = v.work_order_id)
+        OR v.roster_version_id <> (SELECT r.id FROM roster_versions r WHERE r.shift_id = b.shift_id
+                                    ORDER BY r.version DESC LIMIT 1))`,
+    [planId],
+  );
+  if (stale.rows.length > 0) {
+    throw new ConflictError('Наряд или состав смены изменились: план нужно подготовить заново', {
+      reason: 'day_plan_sources_changed', shiftIds: stale.rows.map((r) => r.shift_id),
+    });
+  }
 }
 
 export interface CloseBlockActual {

@@ -34,10 +34,10 @@ export interface WorkOrder {
   items: WorkOrderItem[];
 }
 
-type Action = 'prepare' | 'submit' | 'accept';
-type Client = NonNullable<Parameters<typeof runner>[0]>;
+type Action = 'prepare' | 'submit' | 'accept' | 'prepare_plan';
+export type Client = NonNullable<Parameters<typeof runner>[0]>;
 
-const tx = <T>(fn: (run: Run, client: Client) => Promise<T>): Promise<T> =>
+export const tx = <T>(fn: (run: Run, client: Client) => Promise<T>): Promise<T> =>
   transaction((client) => fn(runner(client), client));
 
 interface Context {
@@ -47,7 +47,7 @@ interface Context {
 }
 
 /** Блокирует ростер смены, проверяет смену и право действовать. */
-async function open(run: Run, client: Client, shiftId: UUID, actorId: UUID): Promise<Context> {
+export async function open(run: Run, client: Client, shiftId: UUID, actorId: UUID): Promise<Context> {
   await lockShiftRoster(run, shiftId);
   const shift = (await run<{ status: string; work_cell_id: string; direction_id: string }>(
     `SELECT s.status, s.work_cell_id, c.direction_id
@@ -72,7 +72,7 @@ async function open(run: Run, client: Client, shiftId: UUID, actorId: UUID): Pro
 }
 
 /** Что ответила бы строгая проверка: приёмка требует мандата на позиции, остальное — назначения. */
-async function shadow(run: Run, ctx: Context, shiftId: UUID, actorId: UUID, action: Action, versionId: UUID): Promise<() => Promise<void>> {
+export async function shadow(run: Run, ctx: Context, shiftId: UUID, actorId: UUID, action: Action, versionId: UUID): Promise<() => Promise<void>> {
   const position = ctx.roster.positions.find((p) => p.positionKey === 'coordinator');
   const found = action === 'accept'
     ? await run(
@@ -100,7 +100,7 @@ interface VersionRow {
   reason: string; prepared_by: string; accepted_by: string | null; accepted_at: Date | null;
 }
 
-async function latest(run: Run, shiftId: UUID): Promise<VersionRow | null> {
+export async function latest(run: Run, shiftId: UUID): Promise<VersionRow | null> {
   return (await run<VersionRow>(
     `SELECT v.* FROM work_order_versions v JOIN work_orders w ON w.id = v.work_order_id
       WHERE w.shift_id = $1 ORDER BY v.version DESC LIMIT 1`,
