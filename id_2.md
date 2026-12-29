@@ -38347,3 +38347,15 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |I.9.09.71|Test|WorkOrders/SmokeApi|TypeScript|scripts/test-work-order-api.ts|C.0.01.01, C.0.04.17, C.0.04.20, I.9.09.44, I.9.09.67, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01|v.0.0.01|Draft|A.1.44.01|
 |Описание: смоук API наряда смены.|
+
+|F.4.99.40|Web|Lib/WorkOrders|TypeScript|src/web/lib/work-orders.ts|F.4.99.36|v.0.0.01|Draft|F.4.99.41, F.4.11.05, F.4.11.06|
+|Описание: подписи состояний наряда и причин повторного подтверждения.|
+
+|F.4.99.41|Test|Web/WorkOrdersLib|TypeScript|src/web/lib/work-orders.test.ts|F.4.99.40|v.0.0.01|Draft|F.4.99.40|
+|Описание: unit-тесты подписей наряда и плана.|
+
+|F.4.11.05|Web|Components/ShiftWorkOrder|TSX|src/web/components/work-cells/ShiftWorkOrder.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.40|v.0.0.01|Draft|F.4.02.40|
+|Описание: карточка наряда смены.|
+
+|F.4.11.06|Web|Components/MyDayPlan|TSX|src/web/components/work-cells/MyDayPlan.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.40|v.0.0.01|Draft|—|
+|Описание: карточка личного плана на день.|

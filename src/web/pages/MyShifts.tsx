@@ -11,6 +11,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Spinner } from '../components/ui/Spinner';
 import { MyCoordinatorMandates } from '../components/work-cells/CoordinatorMandates';
+import { MyDayPlan } from '../components/work-cells/MyDayPlan';
 import { s } from '../components/work-cells/styles';
 import { useApiQuery } from '../hooks/useApi';
 import { POSITION_LABELS, errorText, shiftText, type Assignment } from '../lib/work-cells';
@@ -58,6 +59,7 @@ export function MyShiftsPage(): ReactElement {
       {user && (
         <div style={{ marginBottom: 12 }}><MyCoordinatorMandates userId={user.participant.id} /></div>
       )}
+      <div style={{ marginBottom: 12 }}><MyDayPlan /></div>
       <Card title="Назначения" subtitle="Время в UTC. У отменённой смены назначение недействительно.">
         {q.isLoading ? <Spinner /> : q.isError ? (
           <div style={s.error}>{errorText(q.error)}</div>

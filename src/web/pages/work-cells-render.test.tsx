@@ -212,3 +212,34 @@ describe('мандат координатора в экранах смен', () 
     }
   });
 });
+
+describe('наряд смены и мой план', () => {
+  const order = { versionId: 'v1', version: 1, state: 'submitted', acceptedBy: null, items: [{ taskId: 't1', participantId: COORD }] };
+  const page = (qc: QueryClient, path: string): string => renderToString(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/shifts/:id" element={<ShiftPage />} />
+          <Route path="/work-cells/mine" element={<MyShiftsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const shiftPage = (who: string, role: string): string => {
+    const qc = login(who, [role]);
+    qc.setQueryData(['shift', SHIFT], shift());
+    qc.setQueryData(['shift', SHIFT, 'roster'], roster());
+    qc.setQueryData(['work-order', SHIFT], { data: order });
+    return page(qc, `/shifts/${SHIFT}`);
+  };
+
+  it('координатор смены может принять переданный наряд', () => {
+    expect(shiftPage(COORD, 'ASSOCIATED')).toContain('Принять наряд');
+  });
+  it('постороннему наряд не показывается', () => {
+    expect(shiftPage(OUTSIDER, 'ASSOCIATED')).not.toContain('Наряд смены');
+  });
+  it('на «Моих сменах» есть карточка плана', () => {
+    expect(page(login(COORD, ['ASSOCIATED']), '/work-cells/mine')).toContain('Мой план на день');
+  });
+});
