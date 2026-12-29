@@ -14,6 +14,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { CellCoordinatorMandates } from '../components/work-cells/CoordinatorMandates';
 import { ParticipantPicker } from '../components/work-cells/ParticipantPicker';
 import { RosterTable } from '../components/work-cells/RosterTable';
+import { ShiftWorkOrder } from '../components/work-cells/ShiftWorkOrder';
 import { s } from '../components/work-cells/styles';
 import { useApiQuery } from '../hooks/useApi';
 import { usePeople } from '../hooks/usePeople';
@@ -192,6 +193,17 @@ export function ShiftPage(): ReactElement {
               <div style={{ ...s.muted, marginTop: 8 }}>Позицию координатора меняют только архитектор и совет.</div>
             )}
           </Card>
+        )}
+
+        {shift.status !== 'cancelled' && user && (isAdmin || (rosterQ.data?.positions ?? []).some((p) => p.participantId === user.participant.id)) && (
+          <ShiftWorkOrder
+            shiftId={id}
+            workCellId={shift.workCellId}
+            members={(rosterQ.data?.positions ?? []).map((p) => p.participantId).filter((p): p is string => p !== null)}
+            canManage={shift.status === 'planned' && (isAdmin
+              || (rosterQ.data?.positions ?? []).some((p) => p.positionKey === 'coordinator' && p.participantId === user.participant.id))}
+            label={people.label}
+          />
         )}
 
         {isAdmin && shift.status !== 'cancelled' && (
