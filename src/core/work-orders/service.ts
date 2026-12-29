@@ -13,6 +13,7 @@ import { getCurrentRoster, lockShiftRoster, type RosterVersion } from '../work-c
 import { requireText, requireUuid } from '../work-cells/shift-rules.js';
 import { runner, type Run } from '../work-cells/tx.js';
 
+import { reconcileShiftPlans } from './reconcile.js';
 import { workOrderState, type StoredStatus, type WorkOrderState } from './rules.js';
 
 export interface WorkOrderItem {
@@ -208,6 +209,7 @@ async function advance(shiftId: UUID, versionId: UUID, actorId: UUID, action: 's
       `UPDATE work_order_versions SET status = $2, ${column}_by = $3, ${column}_at = now() WHERE id = $1 RETURNING *`,
       [row.id, target, actorId],
     ))[0] as VersionRow;
+    if (action === 'accept') { await reconcileShiftPlans(run, id, actorId); }
     const note = await shadow(run, ctx, id, actorId, action, row.id);
     return { order: await view(run, id, next, ctx.roster), note };
   });

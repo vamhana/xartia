@@ -23,6 +23,8 @@ import {
   ConflictError, NotFoundError, ValidationError,
 } from '../errors.js';
 import type { UUID, ISODateTime } from '../types.js';
+import type { Run } from '../work-cells/tx.js';
+import { openReasons } from '../work-orders/sources.js';
 
 export type ActivityKind = 'production' | 'learning' | 'teaching' | 'other';
 export type DayPlanStatus = 'draft' | 'confirmed' | 'closed';
@@ -622,21 +624,21 @@ async function lockLinkedShifts(client: TxClient, participantId: UUID, date: str
   return rows.rows.length;
 }
 
-/** Версия наряда должна оставаться последней и принятой, а состав смены тем же. */
+/** Источники блоков должны соответствовать тем, по которым план подготовлен (§17.3). */
 async function assertSourcesCurrent(client: TxClient, planId: string): Promise<void> {
-  const stale = await client.query<{ shift_id: string }>(
-    `SELECT DISTINCT b.shift_id FROM participant_day_blocks b
-       JOIN work_order_versions v ON v.id = b.work_order_version_id
-      WHERE b.day_plan_id = $1 AND (
-        v.status <> 'accepted'
-        OR v.version <> (SELECT max(x.version) FROM work_order_versions x WHERE x.work_order_id = v.work_order_id)
-        OR v.roster_version_id <> (SELECT r.id FROM roster_versions r WHERE r.shift_id = b.shift_id
-                                    ORDER BY r.version DESC LIMIT 1))`,
+  const run = (async (sql: string, params?: unknown[]) => (await client.query(sql, params)).rows) as Run;
+  const shifts = await run<{ shift_id: string }>(
+    'SELECT DISTINCT shift_id FROM participant_day_blocks WHERE day_plan_id = $1 AND shift_id IS NOT NULL ORDER BY 1',
     [planId],
   );
-  if (stale.rows.length > 0) {
-    throw new ConflictError('Наряд или состав смены изменились: план нужно подготовить заново', {
-      reason: 'day_plan_sources_changed', shiftIds: stale.rows.map((r) => r.shift_id),
+  const stale: Array<{ shiftId: string; reasons: string[] }> = [];
+  for (const r of shifts) {
+    const reasons = await openReasons(run, planId, r.shift_id);
+    if (reasons.length > 0) { stale.push({ shiftId: r.shift_id, reasons }); }
+  }
+  if (stale.length > 0) {
+    throw new ConflictError('Наряд, состав или время смены изменились: план нужно подготовить заново', {
+      reason: 'day_plan_sources_changed', stale,
     });
   }
 }
