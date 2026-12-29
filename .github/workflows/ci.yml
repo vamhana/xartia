@@ -340,6 +340,12 @@ jobs:
           set -o pipefail
           pnpm tsx scripts/test-day-plan-reconfirm.ts 2>&1 | tee /tmp/smoke-day-plan-reconfirm.log
 
+      # Фаза 4, этап 5: API наряда смены и плана по наряду.
+      - name: Smoke — API наряда смены (этап 5)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-work-order-api.ts 2>&1 | tee /tmp/smoke-work-order-api.log
+
       # Фаза 2, этап 6′-а: API рабочих ячеек, смен и ростеров по HTTP (авторизация, ошибки ядра, права
       # координатора на состав смены). Следы остаются (смены неизменяемы), смоук перезапускаем.
       - name: Smoke — API рабочих ячеек (этап 6′-а)
