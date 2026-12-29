@@ -45,6 +45,7 @@ import {
 import { evaluatePermitGap } from '../passport/permit-gap.js';
 import { evaluateRequiredAtom } from '../passport/requirement-evaluator.js';
 import type { MatchGap, RequiredAtom } from '../passport/types.js';
+import { reconcileShiftPlans } from '../work-orders/reconcile.js';
 
 import {
   applyRosterChanges,
@@ -451,6 +452,7 @@ export async function changeRoster(
     if (coordinatorOf(next) !== coordinatorOf(before)) {
       assigned = coordinatorOf(next);
     }
+    await reconcileShiftPlans(run, id, actor);
     return loadRoster(run, id, current.version + 1);
   });
   // Теневой режим (D10): после фиксации, только наблюдение. Внутри чужой транзакции версия ещё

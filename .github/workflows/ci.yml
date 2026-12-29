@@ -334,6 +334,12 @@ jobs:
           set -o pipefail
           pnpm tsx scripts/test-shift-day-plans.ts 2>&1 | tee /tmp/smoke-shift-day-plans.log
 
+      # Фаза 4, этап 4: повторное подтверждение и сигнал по плану (миграция 087).
+      - name: Smoke — повторное подтверждение плана (миграция 087)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-day-plan-reconfirm.ts 2>&1 | tee /tmp/smoke-day-plan-reconfirm.log
+
       # Фаза 2, этап 6′-а: API рабочих ячеек, смен и ростеров по HTTP (авторизация, ошибки ядра, права
       # координатора на состав смены). Следы остаются (смены неизменяемы), смоук перезапускаем.
       - name: Smoke — API рабочих ячеек (этап 6′-а)

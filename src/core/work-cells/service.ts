@@ -26,6 +26,7 @@
 import type { QueryResultRow } from 'pg';
 
 import { ConflictError, NotFoundError } from '../errors.js';
+import { reconcileShiftPlans } from '../work-orders/reconcile.js';
 
 import { createInitialRoster } from './roster.js';
 import {
@@ -257,6 +258,7 @@ export async function rescheduleShift(
        VALUES ($1, 'rescheduled', $2, $3, $4, $5, $6, $7)`,
       [id, actor, reason, current.starts_at, current.ends_at, startsAt, endsAt],
     );
+    await reconcileShiftPlans(run, id, actor, 'shift_rescheduled');
     return toShift(rows[0] as ShiftRow);
   });
 }
@@ -285,6 +287,7 @@ export async function cancelShift(
        VALUES ($1, 'cancelled', $2, $3, $4, $5)`,
       [id, actor, why, current.starts_at, current.ends_at],
     );
+    await reconcileShiftPlans(run, id, actor, 'shift_cancelled');
     return toShift(rows[0] as ShiftRow);
   });
 }

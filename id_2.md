@@ -38323,3 +38323,18 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |I.9.09.69|Test|WorkOrders/SmokeDayPlan|TypeScript|scripts/test-shift-day-plans.ts|C.0.04.17, C.0.04.20, C.0.31.03, C.0.44.02, C.0.44.04, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.44.04, D.2.01.86|
 |Описание: смоук подготовки и подтверждения личного плана.|
+
+|C.0.44.05|Core|WorkOrders/Sources|TypeScript|src/core/work-orders/sources.ts|C.0.04.18, C.0.44.01|v.0.0.01|Draft|C.0.44.06, C.0.31.03|
+|Описание: сверка блоков личного плана с источниками по смене.|
+
+|C.0.44.06|Core|WorkOrders/Reconcile|TypeScript|src/core/work-orders/reconcile.ts|C.0.01.04, C.0.04.18, C.0.31.03, C.0.44.01, C.0.44.05|v.0.0.01|Draft|I.9.09.70|
+|Описание: пометка затронутых личных планов после изменения источников.|
+
+|C.0.44.07|Core|WorkOrders/DayPlanSignal|TypeScript|src/core/work-orders/signal.ts|C.0.01.02, C.0.01.04, C.0.04.16, C.0.10.02, L.0.01.09|v.0.0.01|Draft|I.9.09.70|
+|Описание: сигнал участника о противоречии в своём плане.|
+
+|D.2.01.87|DB|Migration|SQL|db/migrations/087_day_plan_reconfirm_signals.sql|—|v.0.0.01|Draft|C.0.44.06, C.0.44.07|
+|Описание: пометки повторного подтверждения и ссылки сигналов на планы.|
+
+|I.9.09.70|Test|WorkOrders/SmokeReconfirm|TypeScript|scripts/test-day-plan-reconfirm.ts|C.0.04.17, C.0.04.20, C.0.31.03, C.0.44.02, C.0.44.04, C.0.44.07, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|D.2.01.87|
+|Описание: смоук повторного подтверждения и сигнала.|

@@ -107,7 +107,7 @@ export async function prepareParticipantPlan(input: PreparePlanInput, actorId: U
       );
     }
     await run(
-      `UPDATE participant_day_plans SET status = 'draft', prepared_by = $2, updated_at = now() WHERE id = $1`,
+      `UPDATE participant_day_plans SET status = 'draft', prepared_by = $2, prepared_at = clock_timestamp(), updated_at = now() WHERE id = $1`,
       [plan.id, actorId],
     );
     const version = await writeVersion(txc, plan.id, 'Подготовлено по наряду смены', actorId);
