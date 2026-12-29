@@ -1,4 +1,4 @@
-﻿|A.1.00.01|API|Bootstrap|TypeScript|src/server.ts|C.0.01.02, L.0.01.01, L.0.01.08, L.0.01.09, C.0.01.05, A.1.99.03, A.1.99.04, A.1.99.07, A.1.99.08, A.1.01.01, A.1.02.01, A.1.03.01, A.1.04.01, A.1.05.01, A.1.06.01, A.1.07.01, A.1.08.01, A.1.09.01, A.1.10.01, A.1.11.01, A.1.12.01, A.1.13.01, A.1.14.01, A.1.15.01, A.1.16.01, A.1.17.01, A.1.18.01, A.1.19.01, A.1.20.01, A.1.21.01, A.1.22.01, A.1.23.01, A.1.24.01, A.1.25.01, A.1.26.01, A.1.27.01, A.1.28.01, A.1.29.01, A.1.30.01, A.1.32.01, A.1.33.01, A.1.34.01, A.1.35.01, A.1.36.01, A.1.90.01, A.1.90.02, A.1.90.03, A.1.91.01, A.1.92.01, A.1.92.02, A.1.93.01, A.1.94.01, A.1.95.01, A.1.96.01, A.1.97.01, A.1.98.01, A.1.48.01, A.1.04.20, A.1.10.10, A.1.04.22, A.1.04.21, A.1.49.01, A.1.05.02, A.1.31.01, A.1.37.01, A.1.38.01, A.1.39.01, A.1.46.01, A.1.47.01|v.0.0.12|Draft|I.0.01.01, I.3.02.01|
+﻿|A.1.00.01|API|Bootstrap|TypeScript|src/server.ts|C.0.01.02, L.0.01.01, L.0.01.08, L.0.01.09, C.0.01.05, A.1.99.03, A.1.99.04, A.1.99.07, A.1.99.08, A.1.01.01, A.1.02.01, A.1.03.01, A.1.04.01, A.1.05.01, A.1.06.01, A.1.07.01, A.1.08.01, A.1.09.01, A.1.10.01, A.1.11.01, A.1.12.01, A.1.13.01, A.1.14.01, A.1.15.01, A.1.16.01, A.1.17.01, A.1.18.01, A.1.19.01, A.1.20.01, A.1.21.01, A.1.22.01, A.1.23.01, A.1.24.01, A.1.25.01, A.1.26.01, A.1.27.01, A.1.28.01, A.1.29.01, A.1.30.01, A.1.32.01, A.1.33.01, A.1.34.01, A.1.35.01, A.1.36.01, A.1.90.01, A.1.90.02, A.1.90.03, A.1.91.01, A.1.92.01, A.1.92.02, A.1.93.01, A.1.94.01, A.1.95.01, A.1.96.01, A.1.97.01, A.1.98.01, A.1.48.01, A.1.04.20, A.1.10.10, A.1.04.22, A.1.04.21, A.1.49.01, A.1.05.02, A.1.31.01, A.1.37.01, A.1.38.01, A.1.39.01, A.1.46.01, A.1.47.01, A.1.44.01|v.0.0.12|Draft|I.0.01.01, I.3.02.01|
 |Описание: Точка входа API. Glue-файл. Fastify + pino-pretty (dev, `NODE_ENV !== 'production'`), helmet/cors/cookie, кастомный JSON-парсер, **5 хуков** (audit → regime → idempotency + onSend capture + onResponse save), **дополнительный onRequest-хук для METRICS_TOKEN**, error/notFound-handler. **Порядок роутов: panels → системные → домен (по возрастанию ID) → admin (последним)**. `buildServer` ЭКСПОРТИРУЕТСЯ. `parsePort` бросает `AppError`, `PORT` парсится внутри `main()`. **`parseTrustProxy` возвращает `boolean | string`** (число хопов — строкой, тип Fastify v5), default `'1'` hop. bodyLimit 20 MiB + `ROUTE_BODY_LIMITS`. Graceful shutdown с таймаутом 15 с. |
 |Публичный API:
 - `export async function buildServer(): Promise<FastifyInstance>`.
@@ -4596,7 +4596,7 @@
 |C.0.04.16|Core|WorkCells/ShiftRules|TypeScript|src/core/work-cells/shift-rules.ts|C.0.01.02|v.0.0.01|Draft|C.0.04.17, C.0.04.18, C.0.04.19, C.0.04.20|
 |Описание: Чистые (без БД) правила смен рабочей ячейки. Смена это абсолютный интервал `[start, end)` и обязана занимать один из четырёх слотов суток UTC (решение владельца D1, миграция 080): `SHIFT_SLOT_START_HOURS_UTC` (00, 06, 12, 18), `SHIFT_SLOT_HOURS = 4`, `slotOf` (номер слота 1–4 или `null`), `slotInterval` (интервал слота выбранных суток), `assertOnSlotGrid`. `parseInstant` принимает только ISO 8601 с явным смещением (`Z` или ±hh:mm) и проверяет календарную корректность, «наивное» время отвергается; `parseShiftInterval` требует начало раньше конца и слот (нарушение даёт `ValidationError`, 422); `intervalsOverlap` для полуинтервала; `utcDayOf` и `MAX_SHIFTS_PER_UTC_DAY = 4` повторяют правило БД (тест сверяет их с миграциями 077 и 080); `requireText`, `requireUuid`; тип `ShiftConflictReason` (**12 машинных причин** конфликтов миграций 077–080, включая `shift_not_on_slot_grid`) и `mapShiftDbError`, который переводит ошибки БД в `ConflictError` с `details.reason`. |
 
-|C.0.04.17|Core|WorkCells/Service|TypeScript|src/core/work-cells/service.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.20|v.0.0.01|Draft|A.1.49.01|
+|C.0.04.17|Core|WorkCells/Service|TypeScript|src/core/work-cells/service.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.06|v.0.0.01|Draft|A.1.49.01|
 |Описание: Сервис рабочих ячеек и смен (миграция 077). 9 функций: createWorkCell, getWorkCell, listWorkCells (ячейки задачи от старой к новой), createShift (в той же транзакции создаёт версию 1 ростера с шестью пустыми позициями), rescheduleShift, cancelShift, getShift, listShifts (окно from и to, includeCancelled), getShiftHistory. Повторный перенос на тот же интервал и повторная отмена не создают новых событий. Каждая функция принимает необязательный ctx.client (работа внутри транзакции вызывающего, смоуки откатывают её). Права доступа сервис не проверяет: их проверяет слой API (A.1.49.*), а автор и основание записываются как факты. |
 
 |C.0.04.18|Core|WorkCells/Tx|TypeScript|src/core/work-cells/tx.ts|C.0.01.02, C.0.04.16, L.0.01.09|v.0.0.01|Draft|C.0.04.17, C.0.04.20|
@@ -4605,7 +4605,7 @@
 |C.0.04.19|Core|WorkCells/RosterRules|TypeScript|src/core/work-cells/roster-rules.ts|C.0.01.02, C.0.04.16|v.0.0.01|Draft|A.1.49.02, A.1.49.03, C.0.04.20|
 |Описание: Чистые (без БД) правила ростера смены: шесть позиций (POSITION_KEYS: coordinator и worker_1…worker_5, WORKER_POSITION_KEYS), emptyRoster, parseRosterChanges (непустой список, позиции не повторяются, участник это UUID или null, vacancyReason только для свободной позиции и не пустая), applyRosterChanges, rosterDiff, hasEffectiveChange (изменение без эффекта версию не создаёт), summarizeRoster (coordinatorFilled, filledWorkers, vacantWorkers, vacantPositions). Названия позиций условны: позиция это место в конфигурации, а не профессия; ОТК позицией ростера не является. |
 
-|C.0.04.20|Core|WorkCells/Roster|TypeScript|src/core/work-cells/roster.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.19, C.1.01.01, C.1.08.02, C.1.10.02, C.1.11.02, C.0.05.13, C.0.05.15|v.0.0.01|Draft|A.1.49.01, C.0.04.17|
+|C.0.04.20|Core|WorkCells/Roster|TypeScript|src/core/work-cells/roster.ts|C.0.01.02, C.0.04.16, C.0.04.18, C.0.04.19, C.1.01.01, C.1.08.02, C.1.10.02, C.1.11.02, C.0.05.13, C.0.05.15, C.0.44.06|v.0.0.01|Draft|A.1.49.01, C.0.04.17|
 |Описание: Сервис ростера смены (миграции 078 и 079). 10 функций: createInitialRoster, getCurrentRoster, getRosterVersion, getRosterHistory (изменения относительно предыдущей версии и подтверждение), getRosterAt (версия, действовавшая в момент, с validFrom, validUntil и confirmedAtInstant), getParticipantAssignment и listParticipantAssignments (назначения участника по текущим версиям, контракт для нарядов Фазы 4), changeRoster (expectedVersion, причина, изменения: новая неизменяемая версия со всеми шестью позициями, устаревшая версия отвергается, изменение без эффекта версию не создаёт), confirmRoster (только координатор текущей версии, повтор безопасен), evaluateRosterAgainstTaskPlan (справка с advisory: true: покрытие требований плана задачи общим контрактом паспорта evaluateRequiredAtom и evaluatePermitGap, решений о допуске не принимает). Права на изменение ростера сервис не проверяет (их проверяет слой API), кроме правила «подтверждает координатор версии». |
 
 |C.0.04.21|Test|WorkCells/ShiftRules|TypeScript|src/core/work-cells/shift-rules.test.ts|C.0.01.02, C.0.04.16, D.2.01.80|v.0.0.01|Draft|C.0.04.16, D.2.01.77|
@@ -9017,7 +9017,7 @@
 - **Нет уведомлений** — о завершении / назначении — не уведомляется; roadmap. |
 |ТЕСТОВОЕ ПОКРЫТИЕ: I.9.04.50 test-learning.ts (прямо); I.9.04.55 test-journey.ts (косвенно — маршруты); I.9.04.39 test-experiments.ts (косвенно — модули/маршруты). |
 
-|C.0.31.03|CORE|Learning|TypeScript|src/core/learning/participant-day-plan.ts|C.0.01.02, C.0.01.04, C.0.01.05, D.2.01.68, D.2.01.69, L.0.01.01, L.0.01.09|v.0.0.1|Draft|I.9.04.77, D.2.01.69|
+|C.0.31.03|CORE|Learning|TypeScript|src/core/learning/participant-day-plan.ts|C.0.01.02, C.0.01.04, C.0.01.05, D.2.01.68, D.2.01.69, L.0.01.01, L.0.01.09, C.0.04.18, C.0.44.05|v.0.0.1|Draft|I.9.04.77, D.2.01.69|
 |Описание: **Персональный план дня.** ТЗ §9: план на локальную дату, `timezone`, доступное время, блоки разных типов (`production`/`learning`/`teaching`/`other`). **Плановое время (`plannedMinutes`) отделено от фактического (`actualMinutes`)**: фактическое фиксируется только при `close()` — это подтверждённое событие (ТЗ §9.4). **Версии:** append-only. Каждое изменение содержимого (PUT) создаёт новую версию. Соглашение: `v1` — пустой план при создании, `v2+` — состояние после каждого PUT (аналогично `cell_daily_plan_versions`, D.2.01.68). **Переходы статусов:** `draft → confirmed` (`confirm`); `confirmed → closed` (`close`); `draft → closed` запрещено; `closed` — финал (PUT, confirm запрещены); **PUT на `confirmed` возвращает план в `draft`** (требует повторного confirm). **Проверки:** `availableMinutes` 1..1440; `plannedMinutes` > 0; сумма `plannedMinutes` ≤ `availableMinutes`; `kind='production'` требует `taskId`; задача не может быть в нескольких блоках одного дня. |
 |Публичный API:
 - `type ActivityKind = 'production' | 'learning' | 'teaching' | 'other'`.
@@ -16518,10 +16518,10 @@
 |↘ ПРЕДОСТАВЛЯЕТ: участие в изменении ядра без API-клиента.
 |2026-10-26: UI предложений — создание, обсуждение, возражения, решение, PR, принятие.
 
-|F.4.02.39|Frontend|Page|TypeScript|src/web/pages/MyShifts.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.36, F.4.11.04, F.4.99.11|v.0.0.01|Draft|F.4.01.01|
+|F.4.02.39|Frontend|Page|TypeScript|src/web/pages/MyShifts.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.36, F.4.11.04, F.4.99.11, F.4.11.06|v.0.0.01|Draft|F.4.01.01|
 |Описание: Страница «Мои смены» (`/work-cells/mine`, пункт меню всем). Берёт `GET /me/assignments` с окном «от»: ближайшие (от 12 часов назад) или прошедшие за 30 дней. Строка: дата и слот UTC (`shiftText`) со ссылкой на `/shifts/:id`, позиция, версия состава, бейджи «состав подтверждён», «не подтверждён», «отменена». Координатору неподтверждённой версии действующей смены показывает кнопку «Подтвердить состав» (`POST …/confirm`); остальное решает сервер. Тексты ошибок через `errorText`. |
 
-|F.4.02.40|Frontend|Page|TypeScript|src/web/pages/ShiftPage.tsx|F.4.11.01, F.4.11.02, F.4.11.03, F.4.99.03, F.4.99.10, F.4.99.11, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.35, F.4.99.36, F.4.11.04|v.0.0.01|Draft|F.4.01.01|
+|F.4.02.40|Frontend|Page|TypeScript|src/web/pages/ShiftPage.tsx|F.4.11.01, F.4.11.02, F.4.11.03, F.4.99.03, F.4.99.10, F.4.99.11, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.35, F.4.99.36, F.4.11.04, F.4.11.05|v.0.0.01|Draft|F.4.01.01|
 |Описание: Страница смены (`/shifts/:id`). Интервал и основание, текущий состав (F.4.11.02), подтверждение версии (кнопка только координатору неподтверждённой версии), история версий состава и событий смены, справка о покрытии плана задачи по запросу (помечена как справка, а не решение о допуске). Форма «Изменить состав» (координатор: рабочие позиции; архитектор и совет: все) назначает участника или освобождает позицию с причиной (болезнь, ЧП); люди выбираются через F.4.99.35 либо вводится ID. Блок переноса и отмены смены (выбор даты UTC и слота, перенос только в свободный слот, причина обязательна, подтверждение отмены) только для архитектора и совета; у отменённой смены управления нет. Элементы показываются по `editRights` (подсказка), права проверяет API. |
 
 |F.4.02.41|Frontend|Page|TypeScript|src/web/pages/WorkCellsPage.tsx|F.4.11.03, F.4.99.03, F.4.99.11, F.4.99.12, F.4.99.20, F.4.99.23, F.4.99.24, F.4.99.25, F.4.99.26, F.4.99.36|v.0.0.01|Draft|F.4.01.01|
@@ -18959,7 +18959,7 @@
 - При clearUser persist не сбрасывает уведомления (они всё равно не персистятся, но в памяти остаются до reload).
 ТЕСТОВОЕ ПОКРЫТИЕ: прямой тест не указан. Косвенно — F.4.99.09 useAuth, F.4.99.15 Notifications.|
 
-|F.4.99.12|Frontend|API-Client|TypeScript|src/web/api/client.ts|F.4.99.09|v.0.0.01|Draft|—|
+|F.4.99.12|Frontend|API-Client|TypeScript|src/web/api/client.ts|F.4.99.09, F.4.99.33, F.4.99.23|v.0.0.01|Draft|—|
 |Описание: HTTP-клиент над `fetch`. Единая точка для всех API-запросов. Автоматическая авторизация через Bearer-токен, idempotency key для POST/PATCH/DELETE (по умолчанию), refresh при 401 с дедупликацией параллельных refresh, callback `onUnauthorized` при окончательной неудаче. Хранит токены в memory + localStorage (`xartia.auth`). Отдельные функции `loginRequest`/`logoutRequest` с `auth: false` и `idempotency: false`. Экспорт `isAccessTokenExpired()` — используется WS-клиентом. `BASE` берётся из `VITE_API_URL` (default `/__api` — соответствует прокси Vite).
 |Публичный API:
 - `export interface ApiError { status: number; code: string; message: string; details?: Record<string, unknown>; auditId?: string }`.
@@ -38300,7 +38300,7 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 |C.0.44.01|Core|WorkOrders/Rules|TypeScript|src/core/work-orders/rules.ts|—|v.0.0.01|Draft|C.0.44.02, C.0.44.03|
 |Описание: вычисляемое состояние версии наряда смены.|
 
-|C.0.44.02|Core|WorkOrders/Service|TypeScript|src/core/work-orders/service.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.01, L.0.01.09, S.0.01.03|v.0.0.01|Draft|I.9.09.68|
+|C.0.44.02|Core|WorkOrders/Service|TypeScript|src/core/work-orders/service.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.01, L.0.01.09, S.0.01.03, C.0.44.06|v.0.0.01|Draft|I.9.09.68|
 |Описание: наряд смены: подготовка, передача и принятие версии.|
 
 |C.0.44.03|Test|WorkOrders/Rules|TypeScript|src/core/work-orders/rules.test.ts|C.0.44.01|v.0.0.01|Draft|C.0.44.01|
@@ -38359,3 +38359,6 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |F.4.11.06|Web|Components/MyDayPlan|TSX|src/web/components/work-cells/MyDayPlan.tsx|F.4.11.03, F.4.99.03, F.4.99.12, F.4.99.20, F.4.99.24, F.4.99.25, F.4.99.40|v.0.0.01|Draft|—|
 |Описание: карточка личного плана на день.|
+
+|X.0.01.41.20|Docs|Core/ExecutionReport|Markdown|docs/xartia-core-implementation/phase-4-execution-report.md|X.0.01.41.19|v.0.0.1|Draft|-|
+|Описание: отчёт о выполнении Фазы 4: проверки, критерии приёмки, правки родительского плана, долги.|
