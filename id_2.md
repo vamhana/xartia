@@ -38362,3 +38362,6 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |X.0.01.41.20|Docs|Core/ExecutionReport|Markdown|docs/xartia-core-implementation/phase-4-execution-report.md|X.0.01.41.19|v.0.0.1|Draft|-|
 |Описание: отчёт о выполнении Фазы 4: проверки, критерии приёмки, правки родительского плана, долги.|
+
+|X.0.01.41.29|Docs|Core/Preflight|Markdown|docs/xartia-core-implementation/phase-5-preflight.md|X.0.01.41.20|v.0.0.1|Draft|-|
+|Описание: preflight Фазы 5: сверка с кодом, базовые тесты, вопрос о строгости готовности и этапы.|
