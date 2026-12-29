@@ -38338,3 +38338,12 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |I.9.09.70|Test|WorkOrders/SmokeReconfirm|TypeScript|scripts/test-day-plan-reconfirm.ts|C.0.04.17, C.0.04.20, C.0.31.03, C.0.44.02, C.0.44.04, C.0.44.07, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|D.2.01.87|
 |Описание: смоук повторного подтверждения и сигнала.|
+
+|C.0.44.08|Core|WorkOrders/Access|TypeScript|src/core/work-orders/access.ts|C.0.01.01, C.0.01.04, C.0.04.18, C.0.44.01, C.0.44.05, L.0.01.09, S.0.01.03|v.0.0.01|Draft|A.1.44.01|
+|Описание: права чтения наряда и пометки своего плана.|
+
+|A.1.44.01|API|REST|TypeScript|src/api/work-orders/controller.ts|A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06, C.0.01.02, C.0.44.02, C.0.44.04, C.0.44.07, C.0.44.08, L.0.01.03, S.0.01.06|v.0.0.01|Draft|I.9.09.71|
+|Описание: API наряда смены, плана по наряду и сигнала.|
+
+|I.9.09.71|Test|WorkOrders/SmokeApi|TypeScript|scripts/test-work-order-api.ts|C.0.01.01, C.0.04.17, C.0.04.20, I.9.09.44, I.9.09.67, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01|v.0.0.01|Draft|A.1.44.01|
+|Описание: смоук API наряда смены.|

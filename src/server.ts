@@ -42,6 +42,7 @@ import { registerCellsRoutes } from './api/cells/controller.js';
 import { registerWorkCellsRoutes } from './api/work-cells/controller.js';
 import { registerMandatesRoutes } from './api/mandates/controller.js';
 import { registerCoordinatorRoutes } from './api/mandates/coordinator-controller.js';
+import { registerWorkOrderRoutes } from './api/work-orders/controller.js';
 import { registerPlansRoutes } from './api/plans/controller.js';
 import { registerTasksRoutes } from './api/tasks/controller.js';
 import { registerReportsRoutes } from './api/reports/controller.js';
@@ -249,6 +250,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   await registerProposalRoutes(app);
   await registerMandatesRoutes(app);
   await registerCoordinatorRoutes(app);
+  await registerWorkOrderRoutes(app);
   await registerPlansRoutes(app);
   await registerTasksRoutes(app);
   await registerReportsRoutes(app);
