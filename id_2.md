@@ -38392,3 +38392,18 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |D.2.01.89|DB|Migration|SQL|db/migrations/089_shift_reports.sql|—|v.0.0.01|Draft|C.0.48.05|
 |Описание: неизменяемые версии отчёта смены.|
+
+|C.0.48.06|Core|ShiftExecution/AggregateRules|TypeScript|src/core/shift-execution/aggregate-rules.ts|—|v.0.0.01|Draft|C.0.48.07, C.0.48.08|
+|Описание: сводка отчётов дочерних смен.|
+
+|C.0.48.07|Core|ShiftExecution/Aggregate|TypeScript|src/core/shift-execution/aggregate.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.02, C.0.48.06, S.0.01.03|v.0.0.01|Draft|I.9.09.73|
+|Описание: связи дочерних смен и сводный отчёт.|
+
+|C.0.48.08|Test|ShiftExecution/AggregateRules|TypeScript|src/core/shift-execution/aggregate-rules.test.ts|C.0.48.06|v.0.0.01|Draft|C.0.48.06|
+|Описание: unit-тесты сводки.|
+
+|D.2.01.90|DB|Migration|SQL|db/migrations/090_shift_hierarchy.sql|—|v.0.0.01|Draft|C.0.48.07|
+|Описание: связи смен и версии сводного отчёта.|
+
+|I.9.09.73|Test|ShiftExecution/SmokeAggregate|TypeScript|scripts/test-shift-aggregate.ts|C.0.04.17, C.0.44.02, C.0.48.05, C.0.48.07, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.48.07, D.2.01.90|
+|Описание: смоук сводного отчёта.|
