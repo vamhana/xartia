@@ -10,6 +10,19 @@ import { runner } from '../work-cells/tx.js';
 import type { ReconfirmReason } from './rules.js';
 import { openReasons } from './sources.js';
 
+/** Координатор текущего ростера смены, архитектор или совет. */
+export async function canManageShift(shiftId: UUID, actorId: UUID): Promise<boolean> {
+  const roles = await getEffectiveRoles(actorId);
+  if (roles.some((r) => ROLE_HIERARCHY[r]?.includes(Role.COORDINATOR))) { return true; }
+  return (await query(
+    `SELECT 1 FROM roster_positions rp JOIN roster_versions v ON v.id = rp.roster_version_id
+      WHERE v.shift_id = $1 AND rp.participant_id = $2 AND rp.position_key = 'coordinator'
+        AND v.version = (SELECT max(x.version) FROM roster_versions x WHERE x.shift_id = $1)
+      LIMIT 1`,
+    [shiftId, actorId],
+  )).length > 0;
+}
+
 /** Участник текущего ростера смены, архитектор или совет. */
 export async function canReadWorkOrder(shiftId: UUID, actorId: UUID): Promise<boolean> {
   const roles = await getEffectiveRoles(actorId);

@@ -100,6 +100,38 @@ const toAggregate = (r: Row): AggregateReport => ({
   id: r.id as UUID, shiftId: r.shift_id as UUID, version: r.version, state: r.state, reason: r.reason, snapshot: r.snapshot,
 });
 
+/** Снять связь можно только до старта родительской смены (проверяет БД). */
+export async function removeChildShift(parentId: UUID, childId: UUID, actorId: UUID): Promise<void> {
+  const parent = requireUuid(parentId, 'parentShiftId');
+  const child = requireUuid(childId, 'childShiftId');
+  await tx(async (run, client) => {
+    await requireShift(run, parent);
+    await assertMay(client, parent, actorId);
+    const removed = await run(
+      'DELETE FROM shift_children WHERE child_shift_id = $1 AND parent_shift_id = $2 RETURNING 1', [child, parent],
+    );
+    if (removed.length === 0) { throw new NotFoundError('Связь смен', child); }
+  }).catch((e: unknown) => {
+    if (e instanceof Error && e.message.includes('shift_children_fixed')) {
+      throw new ConflictError(LINK_ERRORS['shift_children_fixed'] as string, { reason: 'shift_children_fixed' });
+    }
+    throw e;
+  });
+  await logAction({
+    actorId, actorType: 'participant', action: 'shifts.child.remove', entityType: 'shift', entityId: parent as UUID,
+    newValue: { child_shift_id: child },
+  });
+}
+
+export async function listAggregateReports(shiftId: UUID, actorId: UUID): Promise<AggregateReport[]> {
+  const id = requireUuid(shiftId, 'shiftId');
+  return tx(async (run, client) => {
+    await requireShift(run, id);
+    await assertMay(client, id, actorId);
+    return (await run<Row>('SELECT * FROM shift_aggregate_reports WHERE shift_id = $1 ORDER BY version DESC', [id])).map(toAggregate);
+  });
+}
+
 /** Тот же набор версий дочерних отчётов возвращает прежнюю сводку; новый требует причину. */
 export async function buildAggregateReport(shiftId: UUID, actorId: UUID, reason?: string): Promise<AggregateReport> {
   const id = requireUuid(shiftId, 'shiftId');
