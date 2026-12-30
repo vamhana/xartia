@@ -38365,3 +38365,21 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |X.0.01.41.29|Docs|Core/Preflight|Markdown|docs/xartia-core-implementation/phase-5-preflight.md|X.0.01.41.20|v.0.0.1|Draft|-|
 |Описание: preflight Фазы 5: сверка с кодом, базовые тесты, вопрос о строгости готовности и этапы.|
+
+|C.0.48.01|Core|ShiftExecution/Rules|TypeScript|src/core/shift-execution/rules.ts|—|v.0.0.01|Draft|C.0.48.02, C.0.48.03|
+|Описание: правила блокеров готовности смены.|
+
+|C.0.48.02|Core|ShiftExecution/Readiness|TypeScript|src/core/shift-execution/readiness.ts|C.0.01.02, C.0.01.04, C.0.04.16, C.0.04.18, C.0.04.20, C.0.05.04, C.0.05.05, C.0.05.11, C.0.05.15, C.0.44.01, C.0.44.02, C.0.44.05, C.0.48.01, C.1.04.02, C.1.10.01|v.0.0.01|Draft|I.9.09.72|
+|Описание: строгая проверка готовности смены и её журнал.|
+
+|C.0.48.03|Test|ShiftExecution/Rules|TypeScript|src/core/shift-execution/rules.test.ts|C.0.48.01|v.0.0.01|Draft|C.0.48.01|
+|Описание: unit-тесты готовности смены.|
+
+|D.2.01.88|DB|Migration|SQL|db/migrations/088_shift_execution.sql|—|v.0.0.01|Draft|C.0.48.02|
+|Описание: состояния исполнения смены и журнал проверок готовности.|
+
+|I.9.09.72|Test|ShiftExecution/SmokeReadiness|TypeScript|scripts/test-shift-readiness.ts|C.0.04.17, C.0.04.20, C.0.05.04, C.0.05.06, C.0.05.16, C.0.31.03, C.0.44.02, C.0.44.04, C.0.48.02, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.48.02, D.2.01.88|
+|Описание: смоук состояний и готовности смены.|
+
+|X.0.01.41.30|Docs|Core/DomainDecisions|Markdown|docs/xartia-core-implementation/phase-5-domain-decisions.md|X.0.01.41.29|v.0.0.01|Draft|-|
+|Описание: доменные решения Фазы 5.|

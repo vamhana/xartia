@@ -48,7 +48,7 @@ export interface WorkCell {
   createdAt: string;
 }
 
-export type ShiftStatus = 'planned' | 'cancelled';
+export type ShiftStatus = 'planned' | 'cancelled' | 'in_progress' | 'paused' | 'stopped' | 'closed';
 
 export interface Shift {
   id: string;
@@ -61,7 +61,7 @@ export interface Shift {
   createdAt: string;
 }
 
-export type ShiftEventType = 'created' | 'rescheduled' | 'cancelled';
+export type ShiftEventType = 'created' | 'rescheduled' | 'cancelled' | 'started' | 'paused' | 'resumed' | 'stopped' | 'closed';
 
 export interface ShiftEvent {
   id: string;
@@ -245,6 +245,7 @@ export async function rescheduleShift(
         reason: 'shift_cancelled_final',
       });
     }
+    assertPlanned(current.status);
     if (current.starts_at.getTime() === startsAt.getTime() && current.ends_at.getTime() === endsAt.getTime()) {
       return toShift(current);
     }
@@ -263,6 +264,15 @@ export async function rescheduleShift(
   });
 }
 
+/** Начатую смену не переносят и не отменяют: её останавливают или закрывают (Фаза 5). */
+function assertPlanned(status: string): void {
+  if (status !== 'planned') {
+    throw new ConflictError('shift_already_started: only a planned shift can be rescheduled or cancelled', {
+      reason: 'shift_already_started',
+    });
+  }
+}
+
 /** Отменяет смену. Повторная отмена возвращает уже отменённую смену без нового события. */
 export async function cancelShift(
   actorId: string,
@@ -279,6 +289,7 @@ export async function cancelShift(
     if (current.status === 'cancelled') {
       return toShift(current);
     }
+    assertPlanned(current.status);
     const rows = await run<ShiftRow>(
       "UPDATE shifts SET status = 'cancelled' WHERE id = $1 RETURNING *", [id],
     );
