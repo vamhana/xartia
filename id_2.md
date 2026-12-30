@@ -38386,3 +38386,9 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |C.0.48.04|Core|ShiftExecution/Execution|TypeScript|src/core/shift-execution/execution.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.02, C.0.48.02, S.0.01.03|v.0.0.01|Draft|I.9.09.72|
 |Описание: старт, пауза, возобновление, остановка и закрытие смены.|
+
+|C.0.48.05|Core|ShiftExecution/Report|TypeScript|src/core/shift-execution/report.ts|C.0.01.01, C.0.01.02, C.0.01.04, C.0.01.05, C.0.04.16, C.0.04.18, C.0.04.20, C.0.44.02, S.0.01.03|v.0.0.01|Draft|I.9.09.72|
+|Описание: сборка и чтение неизменяемых версий отчёта смены.|
+
+|D.2.01.89|DB|Migration|SQL|db/migrations/089_shift_reports.sql|—|v.0.0.01|Draft|C.0.48.05|
+|Описание: неизменяемые версии отчёта смены.|

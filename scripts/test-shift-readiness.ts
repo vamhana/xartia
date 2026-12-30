@@ -12,10 +12,12 @@ import type { CoordinatorEligibilityGate } from '../src/core/mandates/coordinato
 import { acceptCoordinatorMandate, proposeCoordinatorMandate } from '../src/core/mandates/coordinator-mandate.js';
 import { closeShift, pauseShift, resumeShift, startShift, stopShift, type ExecutionDeps } from '../src/core/shift-execution/execution.js';
 import { checkShiftReadiness, type ReadinessDeps } from '../src/core/shift-execution/readiness.js';
+import { buildShiftReport, listShiftReports } from '../src/core/shift-execution/report.js';
 import { changeRoster, confirmRoster, getCurrentRoster } from '../src/core/work-cells/roster.js';
 import { cancelShift, createShift, createWorkCell } from '../src/core/work-cells/service.js';
 import { prepareParticipantPlan } from '../src/core/work-orders/participant-plan.js';
 import { acceptWorkOrder, saveWorkOrder, submitWorkOrder } from '../src/core/work-orders/service.js';
+import { raiseDayPlanSignal } from '../src/core/work-orders/signal.js';
 import { query, transaction } from '../src/lib/db.js';
 import { gracefulShutdown } from '../src/lib/shutdown.js';
 
@@ -136,10 +138,34 @@ async function main(): Promise<void> {
   eq('7c. закрытую не остановить', await outcome(stopShift(shift, coordinator, 'smoke')), 'shift_wrong_state');
   eq('7d. закрытую не отменить', await outcome(cancelShift(arch, shift, 'smoke')), 'shift_already_started');
 
+  // --- этап 4: отчёт смены ---
+  eq('8a. посторонний не формирует отчёт', await outcome(buildShiftReport(shift, worker)), 'shift_report_forbidden');
+  const signal = await raiseDayPlanSignal(
+    { date: day, shiftId: shift, description: 'smoke', justification: 'smoke', priority: 'standard' }, worker);
+  const report = await buildShiftReport(shift, coordinator);
+  const snap = report.snapshot as any;
+  eq('8b. итог, интервал и события', [report.version, snap.outcome.status, snap.identification.actual.startedAt !== null,
+    snap.events.map((e: { type: string }) => e.type).filter((t: string) => t !== 'created')],
+    [1, 'closed', true, ['started', 'paused', 'resumed', 'closed']]);
+  eq('8c. версии источников на момент старта', [snap.workOrder.versionId, snap.roster.confirmedBy, snap.readinessCheckId !== null, snap.dayPlans[0]?.versionAtStart > 0],
+    [order.versionId, coordinator, true, true]);
+  eq('8d. незавершённая задача не считается выполненной, факт не выведен из плана',
+    [snap.tasks[0].done, snap.tasks[0].plannedMinutes, snap.tasks[0].actualMinutes], [false, 60, null]);
+  eq('8j. сигнал по смене попал в отчёт', snap.signals.map((x: { signalId: string }) => x.signalId), [signal.signalId]);
+  eq('8e. свободные позиции видны', snap.roster.positions.filter((p: { participantId: string | null }) => p.participantId === null).length, 4);
+  eq('8f. те же факты: та же версия', (await buildShiftReport(shift, coordinator)).id, report.id);
+  await query(`UPDATE participant_day_blocks SET actual_minutes = 45 WHERE shift_id = $1`, [shift]);
+  eq('8g. новая версия требует причину', (await outcome(buildShiftReport(shift, coordinator))).includes('причина'), true);
+  const second = await buildShiftReport(shift, arch, 'записано фактическое время');
+  const all = await listShiftReports(shift, coordinator);
+  eq('8h. прежняя версия сохранена', [second.version, all.map((r) => r.version), (all[1]?.snapshot as any).tasks[0].actualMinutes, (second.snapshot as any).tasks[0].actualMinutes], [2, [2, 1], null, 45]);
+  eq('8i. отчёт неизменяем', (await outcome(query('UPDATE shift_reports SET version = 9 WHERE shift_id = $1', [shift]))).includes('work_append_only'), true);
+
   // --- ограничения БД на отдельной смене ---
   const raw = (await createShift(arch, { workCellId: cell.id, startsAt: `${day}T12:00:00Z`, endsAt: `${day}T16:00:00Z`, basis: 'smoke' })).id;
   eq('4a. нельзя закрыть не начатую', (await outcome(move(raw, 'closed', 'closed', arch))).includes('shift_transition_forbidden'), true);
   eq('4b. переход без события отклонён', (await outcome(query(`UPDATE shifts SET status = 'in_progress' WHERE id = $1`, [raw]))).includes('shift_history_missing'), true);
+  eq('9a. отчёт по не начатой и не отменённой смене', await outcome(buildShiftReport(raw, arch)), 'shift_not_finished');
   await move(raw, 'in_progress', 'started', arch);
   eq('4c. начатую не отменить', await outcome(cancelShift(arch, raw, 'smoke')), 'shift_already_started');
   eq('4d. интервал начатой смены неизменен', (await outcome(query(`UPDATE shifts SET ends_at = ends_at + interval '1 hour' WHERE id = $1`, [raw]))).includes('shift_'), true);
