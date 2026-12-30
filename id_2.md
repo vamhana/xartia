@@ -38407,3 +38407,9 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |I.9.09.73|Test|ShiftExecution/SmokeAggregate|TypeScript|scripts/test-shift-aggregate.ts|C.0.04.17, C.0.44.02, C.0.48.05, C.0.48.07, I.9.09.44, I.9.09.67, L.0.01.09, L.0.01.12|v.0.0.01|Draft|C.0.48.07, D.2.01.90|
 |Описание: смоук сводного отчёта.|
+
+|A.1.45.01|API|REST|TypeScript|src/api/shift-execution/controller.ts|A.1.99.01, A.1.99.02, A.1.99.05, A.1.99.06, C.0.01.02, C.0.44.08, C.0.48.02, C.0.48.04, C.0.48.05, C.0.48.07, L.0.01.03, S.0.01.06|v.0.0.01|Draft|I.9.09.74|
+|Описание: API готовности, действий со сменой, отчётов и связей.|
+
+|I.9.09.74|Test|ShiftExecution/SmokeApi|TypeScript|scripts/test-shift-execution-api.ts|C.0.01.01, C.0.04.17, C.0.04.20, I.9.09.44, I.9.09.67, L.0.01.01, L.0.01.09, L.0.01.12, S.0.01.01|v.0.0.01|Draft|A.1.45.01|
+|Описание: смоук API исполнения смены.|

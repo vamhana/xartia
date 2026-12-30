@@ -358,6 +358,12 @@ jobs:
           set -o pipefail
           pnpm tsx scripts/test-shift-aggregate.ts 2>&1 | tee /tmp/smoke-shift-aggregate.log
 
+      # Фаза 5, этап 6а: API исполнения смены.
+      - name: Smoke — API исполнения смены (этап 6а)
+        run: |
+          set -o pipefail
+          pnpm tsx scripts/test-shift-execution-api.ts 2>&1 | tee /tmp/smoke-shift-execution-api.log
+
       # Фаза 2, этап 6′-а: API рабочих ячеек, смен и ростеров по HTTP (авторизация, ошибки ядра, права
       # координатора на состав смены). Следы остаются (смены неизменяемы), смоук перезапускаем.
       - name: Smoke — API рабочих ячеек (этап 6′-а)
