@@ -31,7 +31,7 @@ export interface Shift {
   workCellId: string;
   startsAt: string;
   endsAt: string;
-  status: 'planned' | 'cancelled';
+  status: 'planned' | 'cancelled' | 'in_progress' | 'paused' | 'stopped' | 'closed';
   basis: string;
   createdBy: string;
   createdAt: string;
@@ -41,7 +41,7 @@ export interface ShiftEvent {
   id: string;
   seq: number;
   shiftId: string;
-  eventType: 'created' | 'rescheduled' | 'cancelled';
+  eventType: 'created' | 'rescheduled' | 'cancelled' | 'started' | 'paused' | 'resumed' | 'stopped' | 'closed';
   actorId: string;
   reason: string;
   oldStartsAt: string | null;

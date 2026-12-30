@@ -44,6 +44,12 @@ import { useUser } from '../store';
 
 const EVENT_LABEL: Record<ShiftEvent['eventType'], string> = {
   created: 'Создана', rescheduled: 'Перенесена', cancelled: 'Отменена',
+  started: 'Начата', paused: 'Приостановлена', resumed: 'Возобновлена', stopped: 'Остановлена', closed: 'Закрыта',
+};
+
+const STATUS_LABEL: Record<Shift['status'], string> = {
+  planned: 'Запланирована', cancelled: 'Отменена', in_progress: 'Идёт',
+  paused: 'Приостановлена', stopped: 'Остановлена', closed: 'Закрыта',
 };
 
 export function ShiftPage(): ReactElement {
@@ -140,7 +146,7 @@ export function ShiftPage(): ReactElement {
     <div style={s.page}>
       <div style={s.headerRow}>
         <h1 style={s.h1}>Смена</h1>
-        {shift.status === 'cancelled' ? <Badge tone="danger">Отменена</Badge> : <Badge tone="info">Запланирована</Badge>}
+        <Badge tone={shift.status === 'cancelled' || shift.status === 'stopped' ? 'danger' : 'info'}>{STATUS_LABEL[shift.status]}</Badge>
         <Link to="/work-cells/mine" style={s.link}>Мои смены</Link>
       </div>
       <div style={s.stack}>
