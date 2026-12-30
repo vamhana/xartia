@@ -1,5 +1,6 @@
 // Фаза 5, этапы 1-2 — Smoke: переходы состояний смены и строгая проверка готовности (миграция 088).
 // Положительный вердикт достижим только с подменёнными пригодностью и Matching: утверждённых атомов нет.
+// Этап 3: старт, пауза, возобновление, остановка и закрытие через сервис.
 // Запуск: pnpm tsx scripts/test-shift-readiness.ts (миграции до 088, seed-base, Redis).
 // Кандидат ID: I.9.09.72.
 
@@ -9,6 +10,7 @@ import { confirmDayPlan } from '../src/core/learning/participant-day-plan.js';
 import { cancelCoordinatorAssignment, createCoordinatorAssignment } from '../src/core/mandates/coordinator-assignments.js';
 import type { CoordinatorEligibilityGate } from '../src/core/mandates/coordinator-eligibility-contract.js';
 import { acceptCoordinatorMandate, proposeCoordinatorMandate } from '../src/core/mandates/coordinator-mandate.js';
+import { closeShift, pauseShift, resumeShift, startShift, stopShift, type ExecutionDeps } from '../src/core/shift-execution/execution.js';
 import { checkShiftReadiness, type ReadinessDeps } from '../src/core/shift-execution/readiness.js';
 import { changeRoster, confirmRoster, getCurrentRoster } from '../src/core/work-cells/roster.js';
 import { cancelShift, createShift, createWorkCell } from '../src/core/work-cells/service.js';
@@ -102,16 +104,49 @@ async function main(): Promise<void> {
 
   await cancelCoordinatorAssignment(assignment.id, arch, 'smoke');
   eq('3e. без назначения координатора не готова', await codes(), ['coordinator_assignment_missing']);
+  await createCoordinatorAssignment({
+    mandateId: mandate.id, shiftId: shift, kind: 'shift_preparation',
+    startsAt: `${day}T04:00:00Z`, endsAt: `${day}T05:00:00Z`, reason: 'smoke',
+  }, arch, { gate });
 
-  eq('4a. нельзя закрыть не начатую', (await outcome(move(shift, 'closed', 'closed', arch))).includes('shift_transition_forbidden'), true);
-  eq('4b. переход без события отклонён', (await outcome(query(`UPDATE shifts SET status = 'in_progress' WHERE id = $1`, [shift]))).includes('shift_history_missing'), true);
-  await move(shift, 'in_progress', 'started', arch);
-  eq('4c. начатую не отменить', await outcome(cancelShift(arch, shift, 'smoke')), 'shift_already_started');
-  eq('4d. интервал начатой смены неизменен', (await outcome(query(`UPDATE shifts SET ends_at = ends_at + interval '1 hour' WHERE id = $1`, [shift]))).includes('shift_'), true);
-  await move(shift, 'paused', 'paused', arch);
-  await move(shift, 'in_progress', 'resumed', arch);
-  await move(shift, 'closed', 'closed', arch);
-  eq('4e. закрытая окончательна', (await outcome(move(shift, 'in_progress', 'resumed', arch))).includes('shift_transition_forbidden'), true);
+  // --- этап 3: действия со сменой (часы подменяются: интервал смены завтрашний) ---
+  const at = (time: string): ExecutionDeps => ({ readiness: deps, now: new Date(`${day}T${time}:00Z`) });
+  const events = async (type: string): Promise<number> => (await query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM shift_events WHERE shift_id = $1 AND event_type = $2', [shift, type]))[0]?.n ?? 0;
+  eq('5a. старт раньше расписания', await outcome(startShift(shift, coordinator, 'smoke', at('05:59'))), 'shift_too_early');
+  eq('5b. архитектор не начинает за координатора', await outcome(startShift(shift, arch, 'smoke', at('06:00'))), 'shift_action_forbidden');
+  eq('5c. после интервала', await outcome(startShift(shift, coordinator, 'smoke', at('10:00'))), 'shift_interval_over');
+  const before = (await query<{ n: number }>('SELECT count(*)::int AS n FROM shift_readiness_checks WHERE shift_id = $1', [shift]))[0]?.n ?? 0;
+  eq('5d. боевые проверки не дают начать', await outcome(startShift(shift, coordinator, 'smoke', { readiness: { gate, matching: () => Promise.resolve('unknown') }, now: new Date(`${day}T06:00:00Z`) })), 'shift_not_ready');
+  const after = (await query<{ n: number }>('SELECT count(*)::int AS n FROM shift_readiness_checks WHERE shift_id = $1', [shift]))[0]?.n ?? 0;
+  eq('5e. отказ записан в журнал проверок', after - before, 1);
+  const parallel = await Promise.all([startShift(shift, coordinator, 'smoke', at('08:00')), startShift(shift, coordinator, 'smoke', at('08:00'))]);
+  eq('5f. опоздавший и параллельный старт: одно событие', [parallel.map((p) => p.status), await events('started')], [['in_progress', 'in_progress'], 1]);
+  eq('6a. посторонний не останавливает', await outcome(stopShift(shift, worker, 'smoke')), 'shift_action_forbidden');
+  await pauseShift(shift, arch, 'smoke');
+  eq('6b. архитектор приостанавливает', await events('paused'), 1);
+  eq('6c. возобновление после интервала', await outcome(resumeShift(shift, coordinator, 'smoke', at('10:00'))), 'shift_interval_over');
+  eq('6d. архитектор не возобновляет', await outcome(resumeShift(shift, arch, 'smoke', at('09:00'))), 'shift_action_forbidden');
+  await query(`INSERT INTO task_dependencies (task_id, depends_on_task_id, created_by) VALUES ($1, $2, $3)`, [task, blocker, arch]);
+  eq('6e. возобновление проверяет готовность заново', await outcome(resumeShift(shift, coordinator, 'smoke', at('09:00'))), 'shift_not_ready');
+  await query('DELETE FROM task_dependencies WHERE task_id = $1', [task]);
+  eq('6f. после восстановления возобновляется', (await resumeShift(shift, coordinator, 'smoke', at('09:00'))).status, 'in_progress');
+  eq('7a. координатор закрывает', (await closeShift(shift, coordinator, 'smoke')).status, 'closed');
+  eq('7b. повтор закрытия без второго события', [(await closeShift(shift, coordinator, 'smoke')).status, await events('closed')], ['closed', 1]);
+  eq('7c. закрытую не остановить', await outcome(stopShift(shift, coordinator, 'smoke')), 'shift_wrong_state');
+  eq('7d. закрытую не отменить', await outcome(cancelShift(arch, shift, 'smoke')), 'shift_already_started');
+
+  // --- ограничения БД на отдельной смене ---
+  const raw = (await createShift(arch, { workCellId: cell.id, startsAt: `${day}T12:00:00Z`, endsAt: `${day}T16:00:00Z`, basis: 'smoke' })).id;
+  eq('4a. нельзя закрыть не начатую', (await outcome(move(raw, 'closed', 'closed', arch))).includes('shift_transition_forbidden'), true);
+  eq('4b. переход без события отклонён', (await outcome(query(`UPDATE shifts SET status = 'in_progress' WHERE id = $1`, [raw]))).includes('shift_history_missing'), true);
+  await move(raw, 'in_progress', 'started', arch);
+  eq('4c. начатую не отменить', await outcome(cancelShift(arch, raw, 'smoke')), 'shift_already_started');
+  eq('4d. интервал начатой смены неизменен', (await outcome(query(`UPDATE shifts SET ends_at = ends_at + interval '1 hour' WHERE id = $1`, [raw]))).includes('shift_'), true);
+  await move(raw, 'paused', 'paused', arch);
+  await move(raw, 'in_progress', 'resumed', arch);
+  await move(raw, 'closed', 'closed', arch);
+  eq('4e. закрытая окончательна', (await outcome(move(raw, 'in_progress', 'resumed', arch))).includes('shift_transition_forbidden'), true);
 }
 
 main()
