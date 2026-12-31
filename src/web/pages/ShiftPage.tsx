@@ -14,6 +14,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { CellCoordinatorMandates } from '../components/work-cells/CoordinatorMandates';
 import { ParticipantPicker } from '../components/work-cells/ParticipantPicker';
 import { RosterTable } from '../components/work-cells/RosterTable';
+import { ShiftExecution } from '../components/work-cells/ShiftExecution';
 import { ShiftWorkOrder } from '../components/work-cells/ShiftWorkOrder';
 import { s } from '../components/work-cells/styles';
 import { useApiQuery } from '../hooks/useApi';
@@ -199,6 +200,16 @@ export function ShiftPage(): ReactElement {
               <div style={{ ...s.muted, marginTop: 8 }}>Позицию координатора меняют только архитектор и совет.</div>
             )}
           </Card>
+        )}
+
+        {user && (isAdmin || (rosterQ.data?.positions ?? []).some((p) => p.positionKey === 'coordinator' && p.participantId === user.participant.id)) && (
+          <ShiftExecution
+            shiftId={id}
+            status={shift.status}
+            isAdmin={isAdmin}
+            isCoordinator={(rosterQ.data?.positions ?? []).some((p) => p.positionKey === 'coordinator' && p.participantId === user.participant.id)}
+            label={people.label}
+          />
         )}
 
         {shift.status !== 'cancelled' && user && (isAdmin || (rosterQ.data?.positions ?? []).some((p) => p.participantId === user.participant.id)) && (
