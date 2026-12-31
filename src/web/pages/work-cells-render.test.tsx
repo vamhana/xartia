@@ -243,3 +243,26 @@ describe('наряд смены и мой план', () => {
     expect(page(login(COORD, ['ASSOCIATED']), '/work-cells/mine')).toContain('Мой план на день');
   });
 });
+
+describe('исполнение смены', () => {
+  const page = (who: string, role: string): string => {
+    const qc = login(who, [role]);
+    qc.setQueryData(['shift', SHIFT], shift());
+    qc.setQueryData(['shift', SHIFT, 'roster'], roster());
+    return renderToString(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[`/shifts/${SHIFT}`]}>
+          <Routes><Route path="/shifts/:id" element={<ShiftPage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it('старт виден координатору, архитектору только проверка, постороннему ничего', () => {
+    expect(page(COORD, 'ASSOCIATED')).toContain('Начать смену');
+    const admin = page(ADMIN, 'FIRST_ARCHITECT');
+    expect(admin).toContain('Проверить готовность');
+    expect(admin).not.toContain('Начать смену');
+    expect(page(OUTSIDER, 'ASSOCIATED')).not.toContain('Исполнение смены');
+  });
+});
