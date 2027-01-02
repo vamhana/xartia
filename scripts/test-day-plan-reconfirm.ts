@@ -119,6 +119,27 @@ async function main(): Promise<void> {
   eq('5c. без своего плана сигнал не создаётся', (await outcome(raiseDayPlanSignal(
     { date: day, description: 'x', justification: 'x', priority: 'standard' }, stranger))).endsWith('not found'), true);
 
+  // K-122: две смены в одном плане. Подготовка одной не снимает пометку другой.
+  const otherCell = await createWorkCell(arch, { taskId: t2 });
+  const t4 = await mkTask();
+  const other = (await createShift(arch, { workCellId: otherCell.id, startsAt: `${day}T18:00:00Z`, endsAt: `${day}T22:00:00Z`, basis: 'smoke' })).id;
+  const otherRoster = await getCurrentRoster(other);
+  await changeRoster(arch, other, { expectedVersion: otherRoster.version, reason: 'smoke', changes: [{ position: 'worker_1', participantId: a }] });
+  const second = await saveWorkOrder(other, { expectedVersion: 0, reason: 'smoke', items: [{ taskId: t4, participantId: a }] }, arch);
+  await submitWorkOrder(other, second.versionId, arch);
+  await acceptWorkOrder(other, second.versionId, arch);
+  const prepareOther = (): Promise<unknown> => prepareParticipantPlan(
+    { shiftId: other, participantId: a, timezone: 'UTC', availableMinutes: 240, blocks: [{ taskId: t4, plannedMinutes: 60 }] }, arch);
+  await prepareOther();
+  eq('7a. план из двух смен подтверждается', await confirm(a), 'ok');
+  await rescheduleShift(arch, other, { startsAt: `${day}T00:00:00Z`, endsAt: `${day}T04:00:00Z`, reason: 'smoke' });
+  await prepare(a, t3);
+  eq('7b. подготовка первой смены не снимает пометку второй', await confirm(a), 'day_plan_sources_changed');
+  await prepareOther();
+  eq('7c. подготовка второй снимает', await confirm(a), 'ok');
+  eq('7d. пометки не удалить', (await outcome(query(
+    `DELETE FROM day_plan_reconfirmations WHERE shift_id = $1`, [other]))).includes('day_plan_history_immutable'), true);
+
   await cancelShift(arch, shift, 'smoke');
   eq('6a. отмена смены', [await statuses(), await reasons(a)], [['draft', 'draft'], ['shift_cancelled']]);
   eq('6b. пометки неизменяемы', (await outcome(query(`UPDATE day_plan_reconfirmations SET plan_version = 0`))).includes('day_plan_history_immutable'), true);

@@ -22,7 +22,7 @@ export interface DayPlanView {
 interface Issue { shiftId: string; reasons: string[] }
 
 const KINDS: Record<string, string> = {
-  production: 'Работа', learning: 'Обучение', coordination: 'Координация', quality: 'Контроль качества',
+  production: 'Работа', learning: 'Обучение', teaching: 'Преподавание', other: 'Другое',
 };
 const STATUS: Record<DayPlanView['status'], string> = { draft: 'Не подтверждён', confirmed: 'Подтверждён', closed: 'Закрыт' };
 
