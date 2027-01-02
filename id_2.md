@@ -38425,3 +38425,6 @@ REMOVED. Файл удалён при миграции на ESLint 9 flat config
 
 |X.0.01.41.31|Docs|Core/ExecutionReport|Markdown|docs/xartia-core-implementation/phase-5-execution-report.md|X.0.01.41.30|v.0.0.1|Draft|-|
 |Описание: отчёт о выполнении Фазы 5: проверки, критерии приёмки, правки плана, долги.|
+
+|D.2.01.91|DB|Migration|SQL|db/migrations/091_day_plan_shift_preparations.sql|—|v.0.0.01|Draft|C.0.44.05, C.0.44.06, C.0.44.04|
+|Описание: подготовка личного плана по каждой смене и защита пометок повторного подтверждения от удаления.|

@@ -3478,8 +3478,8 @@ WorkOrderVersion фиксирует состав задач конкретной
 | K-119 | Подтверждение личного плана выполняется самим участником и проверяет актуальность источников | Подтверждено |
 | K-120 | Изменение ростера, принятие новой версии наряда, перенос и отмена смены запускают сверку связанных личных планов | Подтверждено |
 | K-121 | Непринятая версия наряда не сбрасывает подтверждение личного плана | Подтверждено |
-| K-122 | Общее поле `prepared_at` потенциально позволяет подготовке одной смены скрыть причину повторного подтверждения другой смены | Открытый дефект, требует регрессионного теста |
-| K-123 | Защита `day_plan_reconfirmations` от UPDATE существует, но защита от DELETE/TRUNCATE в проверенной миграции не обнаружена | Подтверждено в проверенной миграции |
+| K-122 | Общее поле `prepared_at` потенциально позволяет подготовке одной смены скрыть причину повторного подтверждения другой смены | Воспроизведён и исправлен 02.01.2027 (миграция 091, регрессия в test-day-plan-reconfirm) |
+| K-123 | Защита `day_plan_reconfirmations` от UPDATE существует, но защита от DELETE/TRUNCATE в проверенной миграции не обнаружена | Исправлено 02.01.2027: DELETE и TRUNCATE запрещены миграцией 091 |
 | K-124 | Полная DB-неизменяемость `participant_day_plan_versions` не подтверждена проверенными миграциями | Открытый технический вопрос |
 
 **Статус проверки:** статический анализ `src/core/work-orders/service.ts`, `src/core/work-orders/participant-plan.ts`, `src/core/work-orders/reconcile.ts`, `src/core/work-orders/sources.ts`, `src/core/work-orders/rules.ts`, `src/core/work-orders/access.ts`, `src/core/work-cells/roster.ts`, `src/core/work-cells/service.ts`, `src/core/learning/participant-day-plan.ts`, `src/api/work-orders/controller.ts`, `db/migrations/069_participant_day_plans.sql`, `db/migrations/085_work_orders.sql`, `db/migrations/086_day_plan_shift_links.sql`, `db/migrations/087_day_plan_reconfirm_signals.sql`.

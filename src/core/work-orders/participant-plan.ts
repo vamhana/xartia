@@ -110,6 +110,12 @@ export async function prepareParticipantPlan(input: PreparePlanInput, actorId: U
       `UPDATE participant_day_plans SET status = 'draft', prepared_by = $2, prepared_at = clock_timestamp(), updated_at = now() WHERE id = $1`,
       [plan.id, actorId],
     );
+    // Снимает пометки только по этой смене.
+    await run(
+      `INSERT INTO day_plan_shift_preparations (day_plan_id, shift_id, prepared_by) VALUES ($1, $2, $3)
+       ON CONFLICT (day_plan_id, shift_id) DO UPDATE SET prepared_at = clock_timestamp(), prepared_by = EXCLUDED.prepared_by`,
+      [plan.id, shiftId, actorId],
+    );
     const version = await writeVersion(txc, plan.id, 'Подготовлено по наряду смены', actorId);
     const note = await shadow(run, ctx, shiftId, actorId, 'prepare_plan', order.id);
     return { result: { planId: plan.id, date, version }, note };

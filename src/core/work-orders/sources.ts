@@ -44,8 +44,8 @@ export async function planShiftReasons(run: Run, planId: string, shiftId: string
 export async function openReasons(run: Run, planId: string, shiftId: string): Promise<ReconfirmReason[]> {
   const recorded = await run<{ reason: ReconfirmReason }>(
     `SELECT DISTINCT unnest(r.reasons) AS reason FROM day_plan_reconfirmations r
-       JOIN participant_day_plans p ON p.id = r.day_plan_id
-      WHERE r.day_plan_id = $1 AND r.shift_id = $2 AND (p.prepared_at IS NULL OR r.created_at > p.prepared_at)`,
+      WHERE r.day_plan_id = $1 AND r.shift_id = $2 AND r.created_at > coalesce((SELECT s.prepared_at FROM day_plan_shift_preparations s
+                        WHERE s.day_plan_id = r.day_plan_id AND s.shift_id = r.shift_id), '-infinity')`,
     [planId, shiftId],
   );
   const current = await planShiftReasons(run, planId, shiftId);
